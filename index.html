@@ -54,6 +54,7 @@
         .xsf-run { line-break: anywhere; white-space: pre-wrap; }
         .xsf-syllable { white-space: pre; word-break: normal; }
         .xsf-reset { white-space: pre; text-justify: none; }
+        .xsf-angle, .xsf-angle .xsf-run { text-wrap-mode: nowrap; }
         @supports not (text-justify: none) {
             #editor { text-align: start; }
             #editor > div:not(:has(.xsf-reset)) { text-align: justify; }
@@ -122,7 +123,7 @@
     <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="true" lang="en" data-empty="true"></div>
     <input type="file" id="fallbackFileInput" accept=".md,.txt,.markdown" style="display:none">
 
-    <script src="xsf-syllables.js?v=4"></script>
+    <script src="xsf-syllables.js?v=5"></script>
     <script>
         const editor = document.getElementById('editor');
         const fallbackFileInput = document.getElementById('fallbackFileInput');
@@ -229,8 +230,13 @@
                     next = [prefix];
                 } else if (inline) {
                     const offset = saveCaretPos(inline);
-                    if (offset > 0 && offset < inline.textContent.length) {
-                        next = [...inline.querySelectorAll(':scope > .md-syntax')];
+                    const key = inline.dataset.angleInline;
+                    const fragments = key === undefined ? [inline] :
+                        [...block.querySelectorAll(`[data-angle-inline="${key}"]`)];
+                    if ((offset > 0 || inline !== fragments[0]) &&
+                        (offset < inline.textContent.length || inline !== fragments.at(-1))) {
+                        next = fragments.flatMap(fragment => [...fragment.querySelectorAll('.md-syntax')]
+                            .filter(marker => marker.closest('.md-inline') === fragment));
                     }
                 }
             }

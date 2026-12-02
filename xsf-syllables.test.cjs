@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { segment } = require('./xsf-syllables.js');
+const { segment, angleGroups } = require('./xsf-syllables.js');
 
 const split = (text, mode) => segment(text, mode).parts.map(p => p.text);
 
@@ -43,6 +43,19 @@ test('gemination and punctuation cannot be orphaned by a generated break', () =>
     assert.deepEqual(split('fx;la+s'), ['fx;', 'la+s']);
     assert.deepEqual(split('la:ma'), ['la:', 'ma']);
     assert.deepEqual(split('ka+ka+.,'), ['ka+', 'ka+.,']);
+});
+
+test('angle brackets stay with adjacent syllables, even across a reset', () => {
+    for (const [parts, groups] of [
+        [['<', '{ad', ' ', 'as', 'tra', '  ', '>'], [[0, 1], [4, 6]]],
+        [['a', ' ', '<', '  ', 'ka', '  ', '  ', '>', ' ', 'ta'], [[2, 7]]],
+        [['<', ' ', 'ka', ' ', '>'], []],
+        [['<', '  ', ' ', 'ka', ' ', '  ', '>'], [[0, 1], [5, 6]]],
+        [['<', '\t', '\u00a0', 'ka', '>', 'ta'], [[0, 4]]],
+        [['<', '\n', 'ka', '\r\n', '>'], []],
+        [['<\u0301', 'ka', '>\u0301'], [[0, 2]]],
+        [['x', '<', '<', 'ka', 'ta', '>', '>', 'y'], [[1, 3], [4, 6]]],
+    ]) assert.deepEqual(angleGroups(parts), groups, JSON.stringify(parts));
 });
 
 test('integrals, minimes, cedilla and palatal n keep their distinct identities', () => {

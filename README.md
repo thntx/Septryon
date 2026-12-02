@@ -82,6 +82,10 @@ Double spaces retain the font's zero-width reset instead of stretching under
 justification. Where per-span justification is unavailable, paragraphs with
 resets use start alignment.
 
+Automatic wrapping keeps `<` with the following syllable and `>` with the
+preceding one, including across double-space resets and inline Markdown.
+A single ASCII space permits a break; the text inside the brackets still wraps.
+
 References: [IEC syllabification](https://giec.iec.cat/textgramatica/codi/2.2),
 [IEC vowels and glides](https://giec.iec.cat/textgramatica/codi/2.5),
 [CSS shaping across element boundaries](https://www.w3.org/TR/css-text-3/#boundary-shaping).

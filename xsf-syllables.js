@@ -147,40 +147,93 @@
         return { parts, mode };
     }
 
+    function angleGroups(parts) {
+        const cuts = parts.map(() => false);
+        const separator = part => part === ' ' || /[\r\n]/.test(part);
+        const bridge = part => /^(?: {2}|[^\S \r\n])+$/u.test(part);
+        for (let i = 0; i < parts.length; i++) {
+            if (/<\p{M}*$/u.test(parts[i])) {
+                for (let j = i + 1; j < parts.length && !separator(parts[j]); j++) {
+                    cuts[j] = true;
+                    if (!bridge(parts[j])) break;
+                }
+            }
+            if (parts[i].startsWith('>')) {
+                for (let j = i - 1; j >= 0 && !separator(parts[j]); j--) {
+                    cuts[j + 1] = true;
+                    if (!bridge(parts[j])) break;
+                }
+            }
+        }
+        const groups = [];
+        for (let i = 1; i < cuts.length; i++) {
+            if (!cuts[i]) continue;
+            const start = i - 1;
+            while (cuts[i + 1]) i++;
+            groups.push([start, i]);
+        }
+        return groups;
+    }
+
     function decorate(block) {
         const document = block.ownerDocument;
         const walker = document.createTreeWalker(block, 4);
         const nodes = [];
         while (walker.nextNode()) nodes.push(walker.currentNode);
+        const angles = /[<>]/.test(block.textContent) && !block.classList.contains('line-justify');
+        const units = [];
         let mode = 'kib';
         for (const node of nodes) {
             // Monospace Markdown syntax starts a separate font-shaping run.
             if (node.parentElement.closest('.md-syntax')) { mode = 'kib'; continue; }
             const result = segment(node.data, mode);
             mode = result.mode;
-            if (!result.parts.some(p => !p.space || p.text.includes('  '))) continue;
+            if (!angles && !result.parts.some(p => !p.space || p.text.includes('  '))) continue;
             const run = document.createElement('span');
             run.className = 'xsf-run';
             for (const part of result.parts) {
                 if (part.space) {
-                    for (const chunk of part.text.split(/( {2})/)) {
+                    const chunks = angles ? part.text.match(/ {2}| |\r\n|[\s]/gu) : part.text.split(/( {2})/);
+                    for (const chunk of chunks) {
                         if (chunk === '  ') {
                             const reset = document.createElement('span');
                             reset.className = 'xsf-reset';
                             reset.textContent = chunk;
                             run.append(reset);
-                        } else if (chunk) run.append(document.createTextNode(chunk));
+                            if (angles) units.push(reset);
+                        } else if (chunk) {
+                            const whitespace = document.createTextNode(chunk);
+                            run.append(whitespace);
+                            if (angles) units.push(whitespace);
+                        }
                     }
                 } else {
                     const syllable = document.createElement('span');
                     syllable.className = 'xsf-syllable';
                     syllable.textContent = part.text;
                     run.append(syllable);
+                    if (angles) units.push(syllable);
                 }
             }
             node.replaceWith(run);
         }
+        if (!angles) return;
+        const groups = angleGroups(units.map(node => node.textContent));
+        if (!groups.length) return;
+        // A protected pair can straddle Markdown; keep cloned inline fragments linked.
+        block.querySelectorAll('.md-inline').forEach((inline, index) => {
+            inline.dataset.angleInline = index;
+        });
+        for (const [first, last] of groups.reverse()) {
+            const range = document.createRange();
+            range.setStartBefore(units[first]);
+            range.setEndAfter(units[last]);
+            const group = document.createElement('span');
+            group.className = 'xsf-angle';
+            group.append(range.extractContents());
+            range.insertNode(group);
+        }
     }
 
-    return { segment, decorate };
+    return { segment, decorate, angleGroups };
 });
