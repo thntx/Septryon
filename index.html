@@ -49,6 +49,7 @@
         }
 
         #editor > div { margin-bottom: 0.6em; min-height: 1.5em; }
+        #editor > div:has(+ [data-soft-line]) { margin-bottom: 0; }
 
         /* Inline boxes preserve shaping across syllables, unlike wbr or inline-block. */
         .xsf-run { line-break: anywhere; white-space: pre-wrap; }
@@ -93,12 +94,12 @@
             overflow-x: clip;
         }
         .line-justify .md-syntax,
-        .line-justify .xsf-reset { word-spacing: normal; letter-spacing: normal; }
+        .line-justify .xsf-reset { word-spacing: normal; letter-spacing: normal; text-justify: none; }
         .line-justify .xsf-run { white-space: inherit; }
         .md-track-content { display: inline-block; white-space: pre; transform-origin: left center; }
-        .md-track-unit {
-            position: relative;
-            left: calc(var(--track-index, 0) * var(--track-gap, 0px));
+        .md-track-content.is-justified {
+            text-align: justify;
+            text-align-last: justify;
         }
 
         /* Inline */
@@ -129,7 +130,6 @@
         const fallbackFileInput = document.getElementById('fallbackFileInput');
         const STORAGE_KEY = 'simple_editor_content';
         const widthDependentBlocks = '.line-fit, .line-justify';
-        const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
         let saveTimeout;
         let fileHandle = null;
 
@@ -199,7 +199,7 @@
                 cur += len;
             }
             r.selectNodeContents(el);
-            r.collapse(false);
+            r.collapse(offset === 0);
             sel.removeAllRanges();
             sel.addRange(r);
         }
@@ -358,8 +358,11 @@
         function justifyLine(block) {
             const content = block.querySelector(':scope > .md-track-content');
             if (!content) return;
+            content.classList.remove('is-justified');
+            content.style.width = '';
+            content.style.textJustify = '';
             content.style.wordSpacing = '';
-            content.style.removeProperty('--track-gap');
+            content.style.letterSpacing = '';
             content.style.transform = '';
 
             const last = [...content.querySelectorAll('.xsf-syllable')].at(-1);
@@ -381,96 +384,43 @@
             const text = new Range();
             text.selectNodeContents(last);
             const target = right - suffixWidth;
-            if (!adjustWordSpacing(content, text, target, -fontSize * 0.08)) {
-                trackLetters(block, content, text, target, -fontSize * 0.05);
+            const natural = text.getBoundingClientRect().right;
+            const hasWordGaps = spacingUnits(content, text, natural, 'wordSpacing') > 0;
+            const method = hasWordGaps ? 'inter-word' : 'inter-character';
+            if (natural <= target + 0.05 && CSS.supports('text-justify', method)) {
+                content.style.width = `${available}px`;
+                content.style.textJustify = method;
+                content.classList.add('is-justified');
+                return;
             }
+            const property = hasWordGaps ? 'wordSpacing' : 'letterSpacing';
+            adjustSpacing(content, text, target, natural, property, -fontSize * (hasWordGaps ? 0.08 : 0.05));
 
             // Once the spacing can no longer tighten, preserve the height and fit the line horizontally.
             const used = text.getBoundingClientRect().right + suffixWidth - left;
             if (used - available > 0.05) content.style.transform = `scaleX(${available / used})`;
         }
 
-        function adjustWordSpacing(content, text, right, minimum) {
-            const natural = text.getBoundingClientRect().right;
-            const extra = right - natural;
-            if (Math.abs(extra) < 0.05) return true;
+        function spacingUnits(content, text, natural, property) {
             const probe = 8;
-            content.style.wordSpacing = `${probe}px`;
+            content.style[property] = `${probe}px`;
             const gaps = Math.round((text.getBoundingClientRect().right - natural) / probe);
-            content.style.wordSpacing = '';
-            if (gaps <= 0) return false;
+            content.style[property] = '';
+            return gaps;
+        }
 
+        function adjustSpacing(content, text, right, natural, property, minimum) {
+            const extra = right - natural;
+            if (Math.abs(extra) < 0.05) return;
+            const gaps = spacingUnits(content, text, natural, property);
+            if (gaps <= 0) return;
             let spacing = Math.max(minimum, extra / gaps);
             for (let pass = 0; pass < 4; pass++) {
-                content.style.wordSpacing = `${spacing}px`;
+                content.style[property] = `${spacing}px`;
                 const used = text.getBoundingClientRect().right - natural;
                 if (!used || Math.abs(extra - used) < 0.05 || (spacing === minimum && used > extra)) break;
                 spacing = Math.max(minimum, spacing * extra / used);
             }
-            return true;
-        }
-
-        function trackLetters(block, content, text, target, minimum) {
-            if (!content.querySelector('.md-track-unit')) prepareTrackUnits(block, content);
-            const units = [...content.querySelectorAll('.md-track-unit')]
-                .map(unit => ({ unit, rect: unit.getBoundingClientRect() }))
-                .filter(({ rect }) => rect.width > 0)
-                .sort((a, b) => a.rect.left - b.rect.left);
-            if (units.length < 2) return;
-
-            const last = units.at(-1);
-            const gap = Math.max(minimum, (target - last.rect.right) / (units.length - 1));
-            units.forEach(({ unit }, index) => unit.style.setProperty('--track-index', index));
-            content.style.setProperty('--track-gap', `${gap}px`);
-            text.selectNodeContents(last.unit);
-        }
-
-        function prepareTrackUnits(block, content) {
-            const range = new Range();
-            const measure = (node, end) => {
-                range.setStart(node, 0);
-                range.setEnd(node, end);
-                return range.getBoundingClientRect().width;
-            };
-            const runs = [...content.querySelectorAll('.xsf-syllable')]
-                .filter(run => run.firstChild?.nodeType === Node.TEXT_NODE)
-                .map(run => {
-                    const node = run.firstChild;
-                    const boundaries = [...graphemes.segment(node.data)].slice(1)
-                        .map(({ index }) => ({ index, width: measure(node, index) }));
-                    return { run, node, boundaries };
-                });
-
-            // A boundary inside a ligature gains only a fraction of the probe spacing.
-            // Apply the probe uniformly so persistent font modes keep their shaping context.
-            const probe = 8;
-            content.style.letterSpacing = `${probe}px`;
-            const clusters = runs.map(({ node, boundaries }) =>
-                boundaries.filter(({ index, width }) => {
-                    const units = (measure(node, index) - width) / probe;
-                    return Math.abs(units - Math.round(units)) < 0.05;
-                }).map(({ index }) => index));
-            content.style.letterSpacing = '';
-
-            const selection = window.getSelection();
-            const caret = selection?.isCollapsed ? saveCaretPos(block) : null;
-            runs.forEach(({ run, node }, index) => {
-                const breaks = clusters[index];
-                if (!breaks.length) {
-                    run.classList.add('md-track-unit');
-                    return;
-                }
-                let start = 0;
-                const parts = [...breaks, node.length].map(end => {
-                    const unit = document.createElement('span');
-                    unit.className = 'md-track-unit';
-                    unit.textContent = node.data.slice(start, end);
-                    start = end;
-                    return unit;
-                });
-                node.replaceWith(...parts);
-            });
-            restoreCaretPos(block, caret);
         }
 
         function layoutBlock(block) {
@@ -485,14 +435,15 @@
         function decorateBlock(block) {
             if (!block || block === editor) return;
             const text = block.textContent;
+            const caret = saveCaretPos(block);
 
             if (!text) {
-                block.innerHTML = '<br>';
+                if (!block.matches(':has(> br:only-child)')) block.replaceChildren(document.createElement('br'));
                 block.className = '';
+                restoreCaretPos(block, caret);
                 return;
             }
 
-            const caret = saveCaretPos(block);
             const { html, cls } = buildDecoration(text);
             block.innerHTML = html;
             block.className = cls;
@@ -521,7 +472,9 @@
         // ---- Save / Load Core ----
 
         function getMarkdown() {
-            return Array.from(editor.children).map(b => b.textContent).join('\n\n');
+            return Array.from(editor.children, (block, i) =>
+                (i === 0 ? '' : block.hasAttribute('data-soft-line') ? '\n' : '\n\n') +
+                block.textContent).join('');
         }
 
         async function verifyPermission(handle) {
@@ -557,19 +510,15 @@
         function loadIntoEditor(md) {
             editor.style.removeProperty('padding-bottom');
             editor.innerHTML = '';
-            if (!md || !md.trim()) {
-                const div = document.createElement('div');
-                div.innerHTML = '<br>';
-                editor.appendChild(div);
-                updatePlaceholder();
-                return;
+            for (const paragraph of (md || '').replace(/\r\n?/g, '\n').split('\n\n')) {
+                paragraph.split('\n').forEach((line, i) => {
+                    const div = document.createElement('div');
+                    div.toggleAttribute('data-soft-line', i > 0);
+                    div.textContent = line;
+                    editor.appendChild(div);
+                    decorateBlock(div);
+                });
             }
-            md.split(/\r\n?|\n/).filter(l => l.trim() !== '').forEach(line => {
-                const div = document.createElement('div');
-                div.textContent = line;
-                editor.appendChild(div);
-                decorateBlock(div);
-            });
             updatePlaceholder();
         }
 
@@ -741,6 +690,24 @@
         // ---- Input handler ----
 
         let composing = false;
+        let insertingSoftLine = false;
+        function insertSoftLine(event) {
+            if (composing || event.isComposing || !event.cancelable) return;
+            event.preventDefault();
+            insertingSoftLine = true;
+            try {
+                document.execCommand('insertParagraph');
+            } finally {
+                insertingSoftLine = false;
+            }
+        }
+
+        editor.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && event.shiftKey) insertSoftLine(event);
+        });
+        editor.addEventListener('beforeinput', (event) => {
+            if (event.inputType === 'insertLineBreak') insertSoftLine(event);
+        });
         editor.addEventListener('compositionstart', () => { composing = true; });
         editor.addEventListener('compositionend', () => {
             composing = false;
@@ -754,6 +721,7 @@
             const block = getActiveBlock();
 
             if (e.inputType === 'insertParagraph' && block) {
+                block.toggleAttribute('data-soft-line', insertingSoftLine);
                 if (block.previousElementSibling) decorateBlock(block.previousElementSibling);
                 decorateBlock(block);
             } else if (block) {

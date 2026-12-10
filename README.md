@@ -43,6 +43,10 @@ not a stock PNG. See the [Chromium license](icons/LICENSE.chromium).
 Put a space after the modifier. It goes at the start of the line or immediately
 after a block prefix, as in `# | Title` or `> ¬ Quotation`.
 
+Press Enter to start a new paragraph, or Shift+Enter for a compact line break
+without paragraph spacing. Compact breaks use a single newline in the saved
+Markdown; separate paragraphs use a blank line.
+
 ### Heading navigation
 
 Hold Alt and press a digit to go to that `##` heading when you release the
