@@ -95,6 +95,7 @@
         }
         .line-justify .md-syntax,
         .line-justify .xsf-reset { word-spacing: normal; letter-spacing: normal; text-justify: none; }
+        .line-justify .xsf-mode { text-justify: none; }
         .line-justify .xsf-run { white-space: inherit; }
         .md-track-content { display: inline-block; white-space: pre; transform-origin: left center; }
         .md-track-content.is-justified {
@@ -124,7 +125,7 @@
     <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="true" lang="en" data-empty="true"></div>
     <input type="file" id="fallbackFileInput" accept=".md,.txt,.markdown" style="display:none">
 
-    <script src="xsf-syllables.js?v=5"></script>
+    <script src="xsf-syllables.js?v=6"></script>
     <script>
         const editor = document.getElementById('editor');
         const fallbackFileInput = document.getElementById('fallbackFileInput');
@@ -394,7 +395,9 @@
                 return;
             }
             const property = hasWordGaps ? 'wordSpacing' : 'letterSpacing';
-            adjustSpacing(content, text, target, natural, property, -fontSize * (hasWordGaps ? 0.08 : 0.05));
+            // Letter spacing gives even zero-advance glyphs a nonzero advance.
+            if (hasWordGaps || !content.querySelector('.xsf-mode'))
+                adjustSpacing(content, text, target, natural, property, -fontSize * (hasWordGaps ? 0.08 : 0.05));
 
             // Once the spacing can no longer tighten, preserve the height and fit the line horizontally.
             const used = text.getBoundingClientRect().right + suffixWidth - left;

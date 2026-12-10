@@ -180,7 +180,8 @@
         const walker = document.createTreeWalker(block, 4);
         const nodes = [];
         while (walker.nextNode()) nodes.push(walker.currentNode);
-        const angles = /[<>]/.test(block.textContent) && !block.classList.contains('line-justify');
+        const justified = block.classList.contains('line-justify');
+        const angles = !justified && /[<>]/.test(block.textContent);
         const units = [];
         let mode = 'kib';
         for (const node of nodes) {
@@ -210,7 +211,18 @@
                 } else {
                     const syllable = document.createElement('span');
                     syllable.className = 'xsf-syllable';
-                    syllable.textContent = part.text;
+                    if (justified && /[\[\]{}]/u.test(part.text)) {
+                        // Keep shaping across the opener but exclude it from inter-character expansion.
+                        for (const [index, chunk] of part.text.split(/([\[\]{}]+)/u).entries()) {
+                            if (!chunk) continue;
+                            if (index % 2) {
+                                const opener = document.createElement('span');
+                                opener.className = 'xsf-mode';
+                                opener.textContent = chunk;
+                                syllable.append(opener);
+                            } else syllable.append(chunk);
+                        }
+                    } else syllable.textContent = part.text;
                     run.append(syllable);
                     if (angles) units.push(syllable);
                 }
