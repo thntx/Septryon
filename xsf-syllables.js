@@ -16,6 +16,7 @@
     const GLIDES = new Set(['y', 'w', '6', '2']);
     const AFFRICATES = new Set(['t1', '3j', 'ts', '3z']);
     const MARK = /\p{M}/u;
+    const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
     function letter(ch) {
         const base = SHIFT[ch] || ch.toLowerCase();
@@ -183,6 +184,7 @@
         const justified = block.classList.contains('line-justify');
         const angles = !justified && /[<>]/.test(block.textContent);
         const units = [];
+        let leading = justified, afterOpener = false;
         let mode = 'kib';
         for (const node of nodes) {
             // Monospace Markdown syntax starts a separate font-shaping run.
@@ -194,6 +196,7 @@
             run.className = 'xsf-run';
             for (const part of result.parts) {
                 if (part.space) {
+                    leading = false;
                     const chunks = angles ? part.text.match(/ {2}| |\r\n|[\s]/gu) : part.text.split(/( {2})/);
                     for (const chunk of chunks) {
                         if (chunk === '  ') {
@@ -211,16 +214,27 @@
                 } else {
                     const syllable = document.createElement('span');
                     syllable.className = 'xsf-syllable';
-                    if (justified && /[\[\]{}]/u.test(part.text)) {
+                    if (justified && (leading || /[\[\]{}]/u.test(part.text))) {
                         // Keep shaping across the opener but exclude it from inter-character expansion.
                         for (const [index, chunk] of part.text.split(/([\[\]{}]+)/u).entries()) {
                             if (!chunk) continue;
                             if (index % 2) {
+                                if (leading) afterOpener = true;
                                 const opener = document.createElement('span');
                                 opener.className = 'xsf-mode';
                                 opener.textContent = chunk;
                                 syllable.append(opener);
-                            } else syllable.append(chunk);
+                            } else {
+                                if (leading && afterOpener) {
+                                    // Blink otherwise moves the opener's expansion before the first ink.
+                                    const first = graphemes.segment(chunk).containing(0).segment;
+                                    const start = document.createElement('span');
+                                    start.className = 'xsf-mode-start';
+                                    start.textContent = first;
+                                    syllable.append(start, chunk.slice(first.length));
+                                } else syllable.append(chunk);
+                                leading = false;
+                            }
                         }
                     } else syllable.textContent = part.text;
                     run.append(syllable);

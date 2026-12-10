@@ -95,7 +95,8 @@
         }
         .line-justify .md-syntax,
         .line-justify .xsf-reset { word-spacing: normal; letter-spacing: normal; text-justify: none; }
-        .line-justify .xsf-mode { text-justify: none; }
+        .line-justify .xsf-mode,
+        .line-justify .xsf-mode-start { text-justify: none; }
         .line-justify .xsf-run { white-space: inherit; }
         .md-track-content { display: inline-block; white-space: pre; transform-origin: left center; }
         .md-track-content.is-justified {
@@ -125,7 +126,7 @@
     <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="true" lang="en" data-empty="true"></div>
     <input type="file" id="fallbackFileInput" accept=".md,.txt,.markdown" style="display:none">
 
-    <script src="xsf-syllables.js?v=6"></script>
+    <script src="xsf-syllables.js?v=7"></script>
     <script>
         const editor = document.getElementById('editor');
         const fallbackFileInput = document.getElementById('fallbackFileInput');
