@@ -60,16 +60,21 @@ file with its name. Folder access is read-only and remembered while the browser
 allows it. Without a directory picker, select the image files together with the
 document or click the reference to select the images separately.
 
+Use `@name.position.height.offset`. Omit trailing fields for defaults of
+center (0), three lines and no offset. Position is numeric only: 0 centers,
+1 aligns left, 2 aligns right. Older word-based options are now plain text.
+
 - `@mar` centers `mar.png` in a frame three lines high.
-- `@mar.left.2` or `@mar.right.4` places the frame against the corresponding
+- `@mar.1.2` or `@mar.2.4` places the frame against the corresponding
   margin. Text flows alongside it within the paragraph.
-- `@mar.center.2` (or `@mar.2`) places it between the text before and after the
-  reference. By itself on a line, any alignment reserves a separate block.
-- `@mar.right.3.2` places a three-line frame on the right, two lines below
-  its normal position. Text can fill those two lines at full width. On a
-  line of its own, the extra lines stay blank. The offset is an optional
-  nonnegative integer after the height; `@mar.3.2` centers the same frame.
-- `@"cel de nit".right.3` supports spaces or dots in a filename. Code spans
+- `@mar.0.2` places it between the text before and after the reference.
+  By itself on a line, any alignment reserves a separate block.
+- `@mar.0.0` sets the height to zero, fitting the outer frame to both
+  text margins. The image height follows its aspect ratio.
+- `@mar.2.3.2` places a three-line frame on the right, two lines below
+  its normal position. Text can fill those lines at full width. On a
+  line of its own, the extra lines stay blank.
+- `@"cel de nit".2.3` supports spaces or dots in a filename. Code spans
   and escaped references such as `\@mar` stay literal.
 
 The frame uses Didona-style vertical strokes and hairline serifs. It scales
@@ -77,9 +82,10 @@ down to fit the column without cropping or stretching the image. References
 stay in Latin type from the first `@` until you finish typing the options and
 leave the reference. Click a rendered image to edit it. Only the original reference
 is saved; files stay on the device. Missing references remain visible and
-clickable. Names are case-insensitive; when a basename occurs more than once,
-the lookup order is PNG, WebP, JPG, JPEG, AVIF, GIF, SVG, BMP. Subfolders
-are not searched.
+clickable. The editor checks the linked folder again for unresolved images
+after typing and on return to the tab. Names are case-insensitive; when a
+basename occurs more than once, the lookup order is PNG, WebP, JPG, JPEG,
+JFIF, JPE, AVIF, GIF, SVG, BMP. Subfolders are not searched.
 
 ### Heading navigation
 

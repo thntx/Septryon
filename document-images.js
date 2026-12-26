@@ -5,25 +5,26 @@
 })(globalThis, function () {
     'use strict';
 
-    const formats = ['png', 'webp', 'jpg', 'jpeg', 'avif', 'gif', 'svg', 'bmp'];
+    const formats = ['png', 'webp', 'jpg', 'jpeg', 'jfif', 'jpe', 'avif', 'gif', 'svg', 'bmp'];
+    const positions = ['center', 'left', 'right'];
     const key = name => name.normalize('NFC').toLowerCase();
 
     // Reserve dots for options. Quotes allow spaces and dots in the basename.
     function* references(text, includeDrafts = false) {
         // Keep the entire token in Latin while a quote or option is incomplete.
         const token = /(?<![\p{L}\p{M}\p{N}_@\\])@(?:"[^"\r\n]*"?|[\p{L}\p{M}\p{N}_-]*)(?:\.[\p{L}\p{M}\p{N}_-]+)*(?![\p{L}\p{M}\p{N}_\/\\@-]|\.[\p{L}\p{M}\p{N}_-])/gu;
-        const complete = /^@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.(left|right|center))?(?:\.([1-9]\d*)(?:\.(\d+))?)?$/u;
+        const complete = /^@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.([012])(?:\.(0|[1-9]\d*)(?:\.(\d+))?)?)?$/u;
         for (const match of text.matchAll(token)) {
             const source = match[0];
-            const [, quoted, plain, side, count, skip] = source.match(complete) || [];
+            const [, quoted, plain, position = '0', count = '3', skip = '0'] = source.match(complete) || [];
             const name = quoted ?? plain;
-            const lines = Number(count || 3);
-            const offset = Number(skip || 0);
+            const lines = Number(count);
+            const offset = Number(skip);
             if (!Number.isSafeInteger(lines) || !Number.isSafeInteger(offset) || !name?.trim() || /^\.+$/.test(name)) {
                 if (includeDrafts) yield { source, index: match.index };
                 continue;
             }
-            yield { source, index: match.index, name, side: side || 'center', lines, offset };
+            yield { source, index: match.index, name, side: positions[position], lines, offset };
         }
     }
 
@@ -54,8 +55,42 @@
 
     function create(editor, chooseFolder) {
         let index = new Map();
+        let linkedFolder = null;
+        let retryTimer;
         const cache = new Map();
         const selector = '.md-image';
+
+        // A directory listing is a snapshot. Recheck unresolved references
+        // after typing or returning from the file manager, without polling.
+        function retryMissing() {
+            if (!linkedFolder) return;
+            clearTimeout(retryTimer);
+            retryTimer = setTimeout(refreshMissing, 350);
+        }
+
+        async function refreshMissing() {
+            const source = linkedFolder;
+            const pending = '.md-image:not(.is-ready)';
+            if (!source || !editor.querySelector(pending)) return;
+            let fresh;
+            try {
+                if (!await containsDocument(source.directory, source.handle)) return;
+                fresh = await imageIndex(source.directory.values());
+            } catch { return; } // A click can re-authorize folder access.
+            if (source !== linkedFolder) return;
+            for (const marker of editor.querySelectorAll(pending)) {
+                const id = key(marker.dataset.name);
+                if (!fresh.has(id)) continue;
+                index.set(id, fresh.get(id));
+                if (cache.get(id)?.failed) cache.delete(id);
+                bind(marker);
+            }
+        }
+
+        window.addEventListener('focus', retryMissing);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) retryMissing();
+        });
 
         async function read(record) {
             const { entry } = record;
@@ -88,8 +123,10 @@
             const id = key(name);
             const match = index.get(id);
             if (!match) {
-                marker.title = index.size ? "Imatge no trobada. Tria la carpeta del document." :
+                marker.title = linkedFolder ?
+                    'No trobo "' + name + '" a "' + linkedFolder.directory.name + '". Clica per tornar a vincular la carpeta.' :
                     "Vincula la carpeta del document";
+                retryMissing();
                 return;
             }
             let record = cache.get(id);
@@ -97,6 +134,7 @@
                 record = { entry: match.entry, name };
                 cache.set(id, record);
                 record.ready = read(record).catch(() => {
+                    record.failed = true;
                     if (record.url) URL.revokeObjectURL(record.url);
                 });
             }
@@ -104,7 +142,9 @@
             else record.ready.then(() => show(marker, record));
         }
 
-        function setIndex(next = new Map()) {
+        function setIndex(next = new Map(), source = null) {
+            clearTimeout(retryTimer);
+            linkedFolder = source;
             for (const record of cache.values()) {
                 if (record.url) URL.revokeObjectURL(record.url);
             }
@@ -144,7 +184,8 @@
                     marker.className = 'md-image';
                     marker.dataset.name = ref.name;
                     marker.dataset.side = ref.side;
-                    marker.style.setProperty('--lines', ref.lines);
+                    if (ref.lines === 0) marker.classList.add('is-full-width');
+                    else marker.style.setProperty('--lines', ref.lines);
                     if (ref.offset) {
                         marker.classList.add('is-offset');
                         marker.style.setProperty('--offset', ref.offset + 'lh');

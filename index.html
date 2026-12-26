@@ -146,6 +146,7 @@
         }
         .md-image.is-ready:not(:has(.is-editing)) {
             /* Didona's verticals are 2.8 times its hairlines, with flat serifs. */
+            --lines: 3;
             --mat: clamp(4px, 0.06em + var(--lines) * 1.25px, 9px);
             --stem: clamp(2px, 1.5px + var(--lines) * 0.5px, 3px);
             --serif: 2px;
@@ -162,6 +163,7 @@
             cursor: text;
             background: var(--bg);
         }
+        .md-image.is-ready.is-full-width:not(:has(.is-editing)) { --plate-width: 100%; }
         .md-image.is-ready:not(:has(.is-editing)) > .md-syntax { position: absolute; }
         .md-image.is-ready:not(:has(.is-editing))::before {
             content: "";
@@ -209,7 +211,7 @@
     <input type="file" id="fallbackImages" accept="image/*" multiple hidden>
 
     <script src="xsf-syllables.js?v=7"></script>
-    <script src="document-images.js?v=3"></script>
+    <script src="document-images.js?v=4"></script>
     <script>
         const editor = document.getElementById('editor');
         const fallbackFileInput = document.getElementById('fallbackFileInput');
@@ -269,7 +271,7 @@
             }
             const index = await DocumentImages.imageIndex(directory.values());
             if (session !== imageSession || handle !== fileHandle) return;
-            images.setIndex(index);
+            images.setIndex(index, { directory, handle });
             if (!restoring) await setStoredHandle(directory, 'image_folder');
         }
 

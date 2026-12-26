@@ -13,10 +13,10 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = 'ilx4\u00e9+stxdxmxt\u00e9\u00f34+skxkrxwa+bx93xta+nx9ta+nxlfi4mxm\u00e9+9.'
-DOCUMENT = ('@lluna.left.3 ' + SAMPLE * 2 + '\n\n@mar.center.3\n\n' +
-            SAMPLE[:8] + ' @lluna.right.2 ' + SAMPLE + '\n\n' +
-            'ka @mar.center.2 na\n\n@mar.right.1\n\n@mar.left.1\n\n' +
-            '@"cel blau".1\n\n' + chr(96) + '@mar' + chr(96) + ' a@mar \\@mar')
+DOCUMENT = ('@lluna.1.3 ' + SAMPLE * 2 + '\n\n@mar.0.3\n\n' +
+            SAMPLE[:8] + ' @lluna.2.2 ' + SAMPLE + '\n\n' +
+            'ka @mar.0.2 na\n\n@mar.2.1\n\n@mar.1.1\n\n' +
+            '@"cel blau".0.1\n\n' + chr(96) + '@mar' + chr(96) + ' a@mar \\@mar')
 
 # The only stubbed APIs are the two OS dialogs. The handles, IndexedDB,
 # autosave, object URLs, decoders, CSS and selection are the real ones.
@@ -36,7 +36,7 @@ const [text, done] = arguments;
     await put('book.md', 'other', root);
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
-    async function paint(name, w, h) {
+    async function paint(name, w, h, mime = 'image/png') {
         canvas.width = w;
         canvas.height = h;
         const sky = ctx.createLinearGradient(0,0,0,h);
@@ -51,11 +51,15 @@ const [text, done] = arguments;
                 +0.025*Math.cos(23*x/w-2*i)+0.01*Math.sin(x*0.31)));
             ctx.lineTo(w,h); ctx.fill();
         }
-        await put(name, await new Promise(resolve => canvas.toBlob(resolve)));
+        const image = await new Promise(resolve => canvas.toBlob(resolve, mime));
+        if (image.type !== mime) throw Error('Wrong image encoding');
+        await put(name, image);
     }
     await paint('lluna.PNG', 400, 500);
     await paint('mar.png', 900, 450);
     await paint('cel blau.png', 600, 600);
+    await paint('prova.JPEG', 600, 400, 'image/jpeg');
+    window.addJpeg = name => paint(name, 600, 400, 'image/jpeg');
     window.showOpenFilePicker = async () => [doc];
     window.showDirectoryPicker = async options => {
         if (options.mode !== 'read' || !await doc.isSameEntry(options.startIn)) throw Error('options');
@@ -65,6 +69,65 @@ const [text, done] = arguments;
     return await DocumentImages.containsDocument(root, doc);
 })().then(done, error => done(String(error)));
 '''
+
+
+def check_jpeg(browser, out):
+    run = browser.execute_script
+    ready = 'return !!editor.querySelector(".md-image.is-ready")'
+    wait = WebDriverWait(browser, 4)
+    run("loadIntoEditor('@prova.0.2')")
+    wait.until(lambda _: run(ready))
+    print('JPEG present at folder selection OK', flush=True)
+    name = 'xkr\u00f3m'
+    token = '@' + name + '.0.2'
+    browser.execute_async_script('window.addJpeg(arguments[0]).then(arguments[1])', name + '.jpg')
+    run('loadIntoEditor(arguments[0])', token)
+    wait.until(lambda _: run(ready), 'JPG added after selecting the folder')
+    assert run('return getMarkdown()') == token
+    assert run('''
+        const marker=editor.querySelector(".md-image"), box=marker.getBoundingClientRect();
+        return marker.title===arguments[0] && Math.abs(box.height-144)<.1 &&
+            Math.abs(box.x+box.width/2-editor.getBoundingClientRect().x-editor.clientWidth/2)<.1 &&
+            getComputedStyle(marker,"::before").backgroundImage.includes("blob:");
+    ''', name + '.jpg')
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
+        browser.find_element(By.CSS_SELECTOR, '.md-image').screenshot(str(out / 'images-jpeg.png'))
+    run("loadIntoEditor('@segona.0.2')")
+    assert not run(ready)
+    browser.execute_async_script('window.addJpeg("segona.JPG").then(arguments[0])')
+    run('window.dispatchEvent(new Event("focus"))')
+    wait.until(lambda _: run(ready), 'Existing reference after returning from file manager')
+    print('JPG added after folder selection and window focus OK', flush=True)
+
+
+def check_full_width(browser, width, out):
+    results = browser.execute_script('''
+        const text = arguments[0], rows = [];
+        for (const skip of [0, 2]) for (const side of [0, 1, 2]) {
+            const source = '@xkr\u00f3m.'+side+'.0'+(skip ? '.2 '+text : '');
+            loadIntoEditor(source);
+            const block = editor.firstElementChild, bounds = block.getBoundingClientRect();
+            const marker = block.querySelector('.md-image'), box = marker.getBoundingClientRect();
+            const frame = getComputedStyle(marker);
+            const photo = getComputedStyle(marker, '::before');
+            const overlap = [...block.querySelectorAll('.xsf-syllable')].some(cell => {
+                const c = cell.getBoundingClientRect();
+                return c.top < box.bottom && c.bottom > box.top;
+            });
+            rows.push({side, left:box.left-bounds.left, right:box.right-bounds.right,
+                top:box.top-bounds.top, offset:skip*parseFloat(frame.lineHeight), overlap,
+                ratio:parseFloat(photo.width)/parseFloat(photo.height), exact:getMarkdown()===source});
+        }
+        return rows;
+    ''', SAMPLE * 4)
+    for row in results:
+        assert abs(row['left']) < .1 and abs(row['right']) < .1, (width, row)
+        assert abs(row['top']-row['offset']) < .1 and abs(row['ratio']-1.5) < .002, (width, row)
+        assert not row['overlap'] and row['exact'], (width, row)
+    if out:
+        browser.save_screenshot(str(out / f'images-full-{width}.png'))
+    browser.execute_script('loadIntoEditor(arguments[0])', DOCUMENT)
 
 
 def check_offsets(browser, width, out):
@@ -83,7 +146,7 @@ def check_offsets(browser, width, out):
                 first, overlap, line, height:bounds.height, exact:getMarkdown()===source};
         }
         const rows = [], plain = measure(text);
-        for (const side of ['left', 'right', 'center']) {
+        for (const side of [1, 2, 0]) {
             const token = '@lluna.'+side+'.2';
             for (const [prefix, tail] of [['', ''], ['', ' '+text], ['ka ', ' '+text]]) {
                 const base = measure(prefix+token+tail);
@@ -102,7 +165,7 @@ def check_offsets(browser, width, out):
         assert abs(row['dy']-row['line']*2) < .1, (width, row)
         assert all(row[k] for k in ('full', 'contained', 'same', 'clear', 'exact')), (width, row)
     if out:
-        browser.execute_script('loadIntoEditor(arguments[0])', '@lluna.right.3.2 ' + SAMPLE * 5)
+        browser.execute_script('loadIntoEditor(arguments[0])', '@lluna.2.3.2 ' + SAMPLE * 5)
         browser.save_screenshot(str(out / f'images-offset-{width}.png'))
         browser.execute_script('loadIntoEditor(arguments[0])', DOCUMENT)
 
@@ -136,6 +199,7 @@ def check(url, out):
         ready = 'return editor.querySelectorAll(".md-image.is-ready").length === 7'
         wait.until(lambda _: run(ready))
         assert run('return !editor.querySelector(".md-image-source.is-editing")')
+        check_jpeg(browser, out)
         browser.refresh()
         wait.until(lambda _: run(ready))
         wait.until(lambda _: run('return getComputedStyle(editor).opacity') == '1')
@@ -144,6 +208,9 @@ def check(url, out):
                 getComputedStyle(editor).animationName === 'reveal'
         ''')
         assert run('return getMarkdown()') == DOCUMENT
+        run("loadIntoEditor('@xkr\u00f3m.0.2')")
+        wait.until(lambda _: run('return !!editor.querySelector(".md-image.is-ready")'))
+        run('loadIntoEditor(arguments[0])', DOCUMENT)
         for width in (1280, 390, 320):
             browser.execute_cdp_cmd('Emulation.setDeviceMetricsOverride',
                 dict(width=width, height=1450, deviceScaleFactor=1, mobile=width < 700))
@@ -177,6 +244,7 @@ def check(url, out):
                     assert abs(box['block']-box['h']) < .1, box
             assert run('return document.documentElement.scrollWidth <= innerWidth')
             check_offsets(browser, width, out)
+            check_full_width(browser, width, out)
 
         browser.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {})
         browser.find_elements(By.CSS_SELECTOR, '.md-image')[1].click()
@@ -188,7 +256,7 @@ def check(url, out):
         assert run('return getMarkdown()') == DOCUMENT
         run("loadIntoEditor(''); editor.focus(); restoreCaretPos(editor.firstChild,0)")
         typed = ''
-        for ch in '@mar.right.2.1':
+        for ch in '@mar.2.2.1':
             edit.send_keys(ch)
             typed += ch
             assert run('return getMarkdown()') == typed
@@ -198,13 +266,13 @@ def check(url, out):
                     getComputedStyle(n).fontFamily.includes("Georgia") && n.getBoundingClientRect().width > 0);
             '''), run('return editor.innerHTML')
         edit.send_keys(Keys.ENTER, 'ka')
-        assert run('return getMarkdown()') == '@mar.right.2.1\n\nka', run('return editor.innerHTML')
+        assert run('return getMarkdown()') == '@mar.2.2.1\n\nka', run('return editor.innerHTML')
         wait.until(lambda _: run('return !!editor.querySelector(".md-image.is-ready")'))
         assert browser.execute_async_script('''
             const done=arguments[0];
             saveContent().then(()=>fileHandle.getFile()).then(file=>file.text()).then(done);
-        ''') == '@mar.right.2.1\n\nka'
-        for side in ('left', 'center', 'right'):
+        ''') == '@mar.2.2.1\n\nka'
+        for side in ('1', '0', '2'):
             token = '@mar.' + side + '.2'
             run("loadIntoEditor(arguments[0]); editor.focus(); restoreCaretPos(editor.firstChild,arguments[0].length)", token)
             edit.send_keys(Keys.BACKSPACE, '3', Keys.SHIFT + Keys.ENTER)
@@ -217,15 +285,16 @@ def check(url, out):
         run(r'''
             loadIntoEditor(''); editor.focus(); restoreCaretPos(editor.firstChild,0);
             const data = new DataTransfer();
-            data.setData('text/plain', 'ka\n@mar.left.2\n@lluna.right.3 na\nka');
+            data.setData('text/plain', 'ka\n@mar.1.2\n@lluna.2.3 na\nka');
             editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,cancelable:true}));
         ''')
         assert run('return editor.querySelectorAll(".md-image.is-ready").length') == 2, run('return editor.innerHTML')
         assert run('return getActiveBlock() === editor.lastChild && saveCaretPos(getActiveBlock())===2')
         for text, count in [
-                ('@missing', 0), ('ka @mar.left.1 na @lluna.right.2 ka', 2),
-                ('  @mar   ', 1), ('@mar.left.3  na', 1), ('@mar.right.1\nka', 1),
-                ('> @mar.center.2', 1), ('\\ @mar.right.1 ka', 1), ('**@mar**', 1)]:
+                ('@missing', 0), ('ka @mar.1.1 na @lluna.2.2 ka', 2),
+                ('  @mar   ', 1), ('@mar.1.3  na', 1), ('@mar.2.1\nka', 1),
+                ('@mar.left.1 @mar.right.2 @mar.center.3', 0),
+                ('> @mar.0.2', 1), ('\\ @mar.2.1 ka', 1), ('**@mar**', 1)]:
             run('loadIntoEditor(arguments[0])', text)
             assert run('return getMarkdown()') == text, text
             assert run('return editor.querySelectorAll(".md-image.is-ready").length') == count, text

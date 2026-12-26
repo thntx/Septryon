@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { references, imageIndex, containsDocument } = require('./document-images.js');
 
 test('references keep punctuation and source positions, with independent defaults', () => {
-    const text = '(@cel), @mar.left.2, @nit.right @muntanya.12. @cel.center.1';
+    const text = '(@cel), @mar.1.2, @nit.2 @muntanya.0.12. @cel.0.1';
     const refs = [...references(text)];
     assert.deepEqual(refs.map(({ name, side, lines }) => [name, side, lines]), [
         ['cel', 'center', 3], ['mar', 'left', 2], ['nit', 'right', 3],
@@ -14,21 +14,28 @@ test('references keep punctuation and source positions, with independent default
 });
 
 test('optional offset follows the height and counts whole lines', () => {
-    const text = '@mar.left.3.2, @"la nit.01".right.1.0 @cel.center.2.10. @a.2.5';
+    const text = '@mar.1.3.2, @"la nit.01".2.1.0 @cel.0.2.10. @a.2.5';
     const refs = [...references(text)];
     assert.deepEqual(refs.map(({name, side, lines, offset}) => [name, side, lines, offset]), [
         ['mar', 'left', 3, 2], ['la nit.01', 'right', 1, 0],
-        ['cel', 'center', 2, 10], ['a', 'center', 2, 5]
+        ['cel', 'center', 2, 10], ['a', 'right', 5, 0]
+    ]);
+});
+
+test('zero height fills the column; zero position alone keeps the default height', () => {
+    const refs = [...references('@a.0 @a.0.0 @a.1.0.2 @a.2.0')];
+    assert.deepEqual(refs.map(({side, lines, offset}) => [side, lines, offset]), [
+        ['center', 3, 0], ['center', 0, 0], ['left', 0, 2], ['right', 0, 0]
     ]);
 });
 
 test('Unicode names and quoted names are literal', () => {
-    const text = '@S\u00e8ptry\u00f3n-2_A @"la nit.01".right.4';
+    const text = '@S\u00e8ptry\u00f3n-2_A @"la nit.01".2.4';
     assert.deepEqual([...references(text)].map(ref => ref.name), ['S\u00e8ptry\u00f3n-2_A', 'la nit.01']);
 });
 
 test('draft tokens remain intact for Latin rendering, but cannot load files', () => {
-    for (const token of ['@', '@"cel de', '@mar.r', '@mar.righ', '@mar.left.0']) {
+    for (const token of ['@', '@"cel de', '@mar.3', '@mar.left.0', '@mar.right', '@mar.center.2']) {
         assert.deepEqual([...references(token)], []);
         assert.deepEqual([...references(token, true)], [{source: token, index: 0}]);
     }
@@ -37,10 +44,19 @@ test('draft tokens remain intact for Latin rendering, but cannot load files', ()
 
 test('ignore mail, escapes, paths, extensions and invalid sizes, without matching a prefix', () => {
     for (const literal of ['a@b.cat', 'a+test@nom', '\\@escapada', '@../file', '@"../file"',
-        '@foo/bar', '@foo\\bar', '@foo.jpg', '@a.left.0', '@a.-2', '@a.2.-1', '@a.right.1xx',
-        '@a.left.2.1.5', '@a.2.9999999999999999999', '@a.center.2.x',
+        '@foo/bar', '@foo\\bar', '@foo.jpg', '@a.left.0', '@a.-2', '@a.2.-1', '@a.2.1xx',
+        '@a.0.2.1.5', '@a.2.9999999999999999999', '@a.0.2.x', '@a.2.3.-1',
         '@a.9999999999999999999', '@x.middle.3', '@@nom']) {
         assert.deepEqual([...references(literal)], [], literal);
+    }
+});
+
+test('accented JPEG references match decomposed names and uppercase extensions', async () => {
+    const [ref] = [...references('@xkr\u00f3m.0.2')];
+    for (const ext of ['jpg', 'JPEG', 'JPG', 'jfif', 'jpe']) {
+        const entry = {name: 'XKRO\u0301M.' + ext};
+        const index = await imageIndex([entry]);
+        assert.equal(index.get(ref.name).entry, entry);
     }
 });
 
