@@ -47,6 +47,30 @@ Press Enter to start a new paragraph, or Shift+Enter for a compact line break
 without paragraph spacing. Compact breaks use a single newline in the saved
 Markdown; separate paragraphs use a blank line.
 
+### Local images
+
+Open the document with Ctrl+Q, then write an image name without its extension.
+Click the first underlined reference to select the document's folder. The editor
+checks that the selected folder contains the actual open file, not just another
+file with its name. Folder access is read-only and remembered while the browser
+allows it. Without a directory picker, select the image files together with the
+document or click the reference to select the images separately.
+
+- `@mar` centers `mar.png` in a frame three lines high.
+- `@mar.left.2` or `@mar.right.4` places the frame against the corresponding
+  margin. Text flows alongside it within the paragraph.
+- `@mar.center.2` (or `@mar.2`) places it between the text before and after the
+  reference. By itself on a line, any alignment reserves a separate block.
+- `@"cel de nit".right.3` supports spaces or dots in a filename. Code spans
+  and escaped references such as `\@mar` stay literal.
+
+The frame scales down to fit the column without cropping or stretching the
+image. Click a rendered image to edit its source. Only the original reference
+is saved; files stay on the device. Missing references remain visible and
+clickable. Names are case-insensitive; when a basename occurs more than once,
+the lookup order is PNG, WebP, JPG, JPEG, AVIF, GIF, SVG, BMP. Subfolders
+are not searched.
+
 ### Heading navigation
 
 Hold Alt and press a digit to go to that `##` heading when you release the
@@ -94,7 +118,10 @@ References: [IEC syllabification](https://giec.iec.cat/textgramatica/codi/2.2),
 [IEC vowels and glides](https://giec.iec.cat/textgramatica/codi/2.5),
 [CSS shaping across element boundaries](https://www.w3.org/TR/css-text-3/#boundary-shaping).
 
-Run the dependency-free unit tests with `node --test xsf-syllables.test.cjs`.
+Run the dependency-free unit tests with `node --test`. Run
+`python tools/check_images.py` with Selenium and Chrome to check local image
+rendering, file linking, editing and persistence in a temporary browser
+profile. Add `--published` for Pages or `--out PATH` for screenshots.
 The parent XSF workspace also keeps `vectors/check_typer_syllables.py` (real
 HarfBuzz cluster checks) and `vectors/check_typer_wrapping.py` (browser layout,
 font modes, editing, IME, selection, formatting, autosave and mobile checks).
@@ -131,7 +158,7 @@ Access the live web application here:
    Every keystroke triggers a debounced (500ms) save to your browser's local storage. Your content persists across page reloads and browser sessions.
 
 2. **Local File Link (File System Access API)**:
-   Click **`💾 Vincular fitxer local` / `Link Local File`** to select or create a `.md` file on your computer. When linked, every auto-save automatically updates the file on your hard drive (supported in Chromium browsers: Chrome, Edge, Brave, Opera).
+   Press Ctrl+Q to select a local Markdown or text file. When linked, every auto-save updates it on your hard drive in browsers supporting the File System Access API.
 
 ---
 

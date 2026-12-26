@@ -1,0 +1,193 @@
+(function (root, factory) {
+    const api = factory();
+    if (typeof module === 'object' && module.exports) module.exports = api;
+    else root.DocumentImages = api;
+})(globalThis, function () {
+    'use strict';
+
+    const formats = ['png', 'webp', 'jpg', 'jpeg', 'avif', 'gif', 'svg', 'bmp'];
+    const key = name => name.normalize('NFC').toLowerCase();
+
+    // Reserve dots for options. Quotes allow spaces and dots in the basename.
+    function* references(text) {
+        const pattern = /(?<![\p{L}\p{M}\p{N}_@\\])@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.(left|right|center))?(?:\.([1-9]\d*))?(?![\p{L}\p{M}\p{N}_\/\\@-]|\.[\p{L}\p{M}\p{N}_-])/gu;
+        for (const match of text.matchAll(pattern)) {
+            const [source, quoted, plain, side, count] = match;
+            const name = quoted ?? plain;
+            const lines = Number(count || 3);
+            if (!Number.isSafeInteger(lines) || !name.trim() || /^\.+$/.test(name)) continue;
+            yield { source, index: match.index, name, side: side || 'center', lines };
+        }
+    }
+
+    async function imageIndex(entries) {
+        const index = new Map();
+        for await (const entry of entries) {
+            if (entry.kind === 'directory') continue;
+            const dot = entry.name.lastIndexOf('.');
+            const priority = formats.indexOf(entry.name.slice(dot + 1).toLowerCase());
+            if (dot <= 0 || priority < 0) continue;
+            const name = key(entry.name.slice(0, dot));
+            const previous = index.get(name);
+            if (!previous || priority < previous.priority ||
+                (priority === previous.priority && entry.name < previous.entry.name)) {
+                index.set(name, { entry, priority });
+            }
+        }
+        return index;
+    }
+
+    async function containsDocument(directory, handle) {
+        if (!handle) return true;
+        try {
+            const sibling = await directory.getFileHandle(handle.name);
+            return await sibling.isSameEntry(handle);
+        } catch { return false; }
+    }
+
+    function create(editor, chooseFolder) {
+        let index = new Map();
+        const cache = new Map();
+        const selector = '.md-image';
+
+        async function read(record) {
+            const { entry } = record;
+            const file = entry.getFile ? await entry.getFile() : entry;
+            if (cache.get(key(record.name)) !== record) return;
+            const url = URL.createObjectURL(file);
+            record.url = url;
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            const ratio = image.naturalWidth / image.naturalHeight;
+            if (!Number.isFinite(ratio) || ratio <= 0) throw new Error('Invalid image dimensions');
+            record.ratio = ratio;
+        }
+
+        function show(marker, record) {
+            if (!marker.isConnected || cache.get(key(record.name)) !== record) return;
+            if (!record.ratio) {
+                marker.title = "No s'ha pogut llegir la imatge. Torna a triar la carpeta.";
+                return;
+            }
+            marker.style.setProperty('--ratio', record.ratio);
+            marker.style.setProperty('--photo', 'url("' + record.url + '")');
+            marker.title = record.entry.name;
+            marker.classList.add('is-ready');
+        }
+
+        function bind(marker) {
+            const name = marker.dataset.name;
+            const id = key(name);
+            const match = index.get(id);
+            if (!match) {
+                marker.title = index.size ? "Imatge no trobada. Tria la carpeta del document." :
+                    "Vincula la carpeta del document";
+                return;
+            }
+            let record = cache.get(id);
+            if (!record) {
+                record = { entry: match.entry, name };
+                cache.set(id, record);
+                record.ready = read(record).catch(() => {
+                    if (record.url) URL.revokeObjectURL(record.url);
+                });
+            }
+            if (record.ratio) show(marker, record);
+            else record.ready.then(() => show(marker, record));
+        }
+
+        function setIndex(next = new Map()) {
+            for (const record of cache.values()) {
+                if (record.url) URL.revokeObjectURL(record.url);
+            }
+            cache.clear();
+            index = next;
+            for (const marker of editor.querySelectorAll(selector)) {
+                marker.classList.remove('is-ready');
+                marker.style.removeProperty('--photo');
+                bind(marker);
+            }
+        }
+
+        function decorate(block) {
+            if (!block.textContent.includes('@')) return;
+            const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                if (node.data.includes('@') && !node.parentElement.closest('.md-code, .md-syntax')) nodes.push(node);
+            }
+            for (const node of nodes) {
+                const text = node.data;
+                const fragment = document.createDocumentFragment();
+                let from = 0;
+                for (const ref of references(text)) {
+                    const start = ref.index, end = start + ref.source.length;
+                    const marker = document.createElement('span');
+                    marker.className = 'md-image';
+                    marker.dataset.name = ref.name;
+                    marker.dataset.side = ref.side;
+                    marker.style.setProperty('--lines', ref.lines);
+                    const syntax = document.createElement('span');
+                    syntax.className = 'md-syntax md-image-source';
+                    syntax.textContent = ref.source;
+                    marker.append(syntax);
+                    fragment.append(text.slice(from, start), marker);
+                    from = end;
+                }
+                if (from) {
+                    fragment.append(text.slice(from));
+                    node.replaceWith(fragment);
+                }
+            }
+            const markers = block.querySelectorAll(selector);
+            if (!markers.length) return;
+            block.classList.add('has-images');
+            for (const marker of markers) {
+                // Keep separator spaces in the file, but not against a margin or a centered plate.
+                const prev = marker.previousSibling, next = marker.nextSibling;
+                const before = prev?.nodeType === Node.TEXT_NODE ? prev.data : '';
+                const after = next?.nodeType === Node.TEXT_NODE ? next.data : '';
+                const centered = marker.dataset.side === 'center';
+                const alone = markers.length === 1 && !before.trim() && !after.trim();
+                if (after && (alone || (/^ (?! )/.test(after) &&
+                    (centered || !before.trim() || /(?<! ) $/.test(before))))) {
+                    const count = alone ? after.length : 1;
+                    marker.append(separator(after.slice(0, count)));
+                    next.deleteData(0, count);
+                }
+                if (before && (alone || (/(?<! ) $/.test(before) && (centered || !after.trim())))) {
+                    const count = alone ? before.length : 1;
+                    marker.prepend(separator(before.slice(-count)));
+                    prev.deleteData(prev.length - count, count);
+                }
+                bind(marker);
+            }
+        }
+
+        function separator(text) {
+            const space = document.createElement('span');
+            space.className = 'md-syntax md-image-space';
+            space.textContent = text;
+            return space;
+        }
+
+        editor.addEventListener('click', event => {
+            const marker = event.target.closest(selector);
+            if (!marker || !window.getSelection().isCollapsed) return;
+            const source = marker.querySelector('.md-image-source');
+            if (!marker.classList.contains('is-ready')) {
+                window.getSelection().collapse(source.firstChild, source.textContent.length);
+                chooseFolder();
+            } else if (!marker.querySelector('.is-editing')) {
+                editor.focus();
+                window.getSelection().collapse(source.firstChild, 1);
+            }
+        });
+
+        return { decorate, setIndex };
+    }
+
+    return { references, imageIndex, containsDocument, create };
+});

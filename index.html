@@ -116,6 +116,73 @@
         }
         .md-strike { text-decoration: line-through; opacity: 0.6; }
 
+        /* Local plates. The outside edge, including the mat, occupies N lines. */
+        .has-images { display: flow-root; }
+        .md-image { text-justify: none; }
+        .md-image:not(.is-ready) .md-image-source,
+        .md-image-source.is-editing {
+            font-size: 0.44em;
+            line-height: normal;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            opacity: 0.8;
+        }
+        .md-image:not(.is-ready) .md-image-source {
+            cursor: pointer;
+            text-decoration: underline dotted #777;
+            text-underline-offset: 0.22em;
+        }
+        .md-image:not(.is-ready) .md-image-space,
+        .md-image:has(.is-editing) .md-image-space {
+            font: inherit;
+        }
+        .md-image.is-ready:not(:has(.is-editing)) {
+            --mat: clamp(3px, 0.1em, 6px);
+            --trim: calc(2 * (var(--mat) + 1px));
+            --corner: linear-gradient(#c6c6c6, #c6c6c6);
+            display: block;
+            position: relative;
+            --plate-width: calc((var(--lines) * 1lh - var(--trim)) * var(--ratio) + var(--trim));
+            width: var(--plate-width);
+            max-width: 100%;
+            border: 1px solid #525252;
+            padding: var(--mat);
+            cursor: text;
+            background: var(--bg);
+        }
+        .md-image.is-ready:not(:has(.is-editing)) > .md-syntax { position: absolute; }
+        .md-image.is-ready:not(:has(.is-editing))::before {
+            content: "";
+            display: block;
+            aspect-ratio: var(--ratio);
+            background: var(--photo) center / contain no-repeat;
+        }
+        .md-image.is-ready:not(:has(.is-editing))::after {
+            content: "";
+            position: absolute;
+            inset: -1px;
+            background:
+                var(--corner) left top, var(--corner) right top,
+                var(--corner) left bottom, var(--corner) right bottom,
+                var(--corner) left top, var(--corner) right top,
+                var(--corner) left bottom, var(--corner) right bottom;
+            background-size: 8px 1px, 8px 1px, 8px 1px, 8px 1px,
+                             1px 8px, 1px 8px, 1px 8px, 1px 8px;
+            background-repeat: no-repeat;
+        }
+        .md-image.is-ready:not(:has(.is-editing))[data-side="center"] {
+            clear: both;
+            margin-inline: auto;
+        }
+        .md-image.is-ready:not(:has(.is-editing))[data-side="left"] {
+            float: left;
+            margin-right: clamp(0px, 100% - var(--plate-width), 0.42em);
+        }
+        .md-image.is-ready:not(:has(.is-editing))[data-side="right"] {
+            float: right;
+            margin-left: clamp(0px, 100% - var(--plate-width), 0.42em);
+        }
+
         /* Scrollbar */
         body::-webkit-scrollbar { width: 6px; }
         body::-webkit-scrollbar-track { background: var(--bg); }
@@ -124,9 +191,11 @@
 </head>
 <body>
     <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="true" lang="en" data-empty="true"></div>
-    <input type="file" id="fallbackFileInput" accept=".md,.txt,.markdown" style="display:none">
+    <input type="file" id="fallbackFileInput" accept=".md,.txt,.markdown,image/*" multiple hidden>
+    <input type="file" id="fallbackImages" accept="image/*" multiple hidden>
 
     <script src="xsf-syllables.js?v=7"></script>
+    <script src="document-images.js?v=1"></script>
     <script>
         const editor = document.getElementById('editor');
         const fallbackFileInput = document.getElementById('fallbackFileInput');
@@ -134,6 +203,7 @@
         const widthDependentBlocks = '.line-fit, .line-justify';
         let saveTimeout;
         let fileHandle = null;
+        const images = DocumentImages.create(editor, chooseImageFolder);
 
         document.execCommand('defaultParagraphSeparator', false, 'div');
 
@@ -151,25 +221,69 @@
             });
         }
 
-        async function getStoredHandle() {
+        async function getStoredHandle(key = 'synced_handle') {
             try {
                 const db = await getDB();
                 return new Promise((resolve) => {
                     const tx = db.transaction(DB_STORE, 'readonly');
-                    const req = tx.objectStore(DB_STORE).get('synced_handle');
+                    const req = tx.objectStore(DB_STORE).get(key);
                     req.onsuccess = () => resolve(req.result || null);
                     req.onerror = () => resolve(null);
                 });
             } catch { return null; }
         }
 
-        async function setStoredHandle(handle) {
+        async function setStoredHandle(handle, key = 'synced_handle') {
             try {
                 const db = await getDB();
                 const tx = db.transaction(DB_STORE, 'readwrite');
-                tx.objectStore(DB_STORE).put(handle, 'synced_handle');
+                tx.objectStore(DB_STORE).put(handle, key);
             } catch {}
         }
+
+        // A file handle does not grant access to its siblings. Only index a
+        // user-selected directory, and check the actual document, not its name.
+        let imageSession = 0;
+        const fallbackImages = document.getElementById('fallbackImages');
+        async function linkImages(directory, restoring = false) {
+            const session = ++imageSession;
+            const handle = fileHandle;
+            if (restoring && await directory.queryPermission({ mode: 'read' }) !== 'granted') return;
+            if (!await DocumentImages.containsDocument(directory, handle)) {
+                if (!restoring) alert("Tria la carpeta que conté " + handle.name + ".");
+                return;
+            }
+            const index = await DocumentImages.imageIndex(directory.values());
+            if (session !== imageSession || handle !== fileHandle) return;
+            images.setIndex(index);
+            if (!restoring) await setStoredHandle(directory, 'image_folder');
+        }
+
+        async function chooseImageFolder() {
+            if (!window.showDirectoryPicker) return fallbackImages.click();
+            try {
+                const directory = await window.showDirectoryPicker({
+                    mode: 'read', ...(fileHandle ? { startIn: fileHandle } : {})
+                });
+                await linkImages(directory);
+            } catch (error) {
+                if (error.name !== 'AbortError') alert("No s'ha pogut llegir la carpeta de les imatges.");
+            }
+        }
+
+        async function restoreImages() {
+            const session = imageSession;
+            const directory = await getStoredHandle('image_folder');
+            if (!directory || session !== imageSession) return;
+            try { await linkImages(directory, true); } catch { /* Reconnect on click. */ }
+        }
+
+        fallbackImages.addEventListener('change', async () => {
+            const session = ++imageSession;
+            const index = await DocumentImages.imageIndex(fallbackImages.files);
+            if (session === imageSession) images.setIndex(index);
+            fallbackImages.value = '';
+        });
 
         // ---- Caret save / restore ----
 
@@ -226,10 +340,14 @@
                 const block = getActiveBlock();
                 const node = sel.focusNode.nodeType === Node.TEXT_NODE ? sel.focusNode.parentElement : sel.focusNode;
                 const inline = node.closest('.md-inline');
+                const image = node.closest('.md-image-source');
                 const prefix = block?.firstElementChild;
                 const prefixOffset = prefix?.classList.contains('md-prefix') ? saveCaretPos(block) : null;
                 if (prefixOffset !== null && prefixOffset <= prefix.textContent.length) {
                     next = [prefix];
+                } else if (image) {
+                    const offset = saveCaretPos(image);
+                    if (offset > 0 && offset < image.textContent.length) next = [image];
                 } else if (inline) {
                     const offset = saveCaretPos(inline);
                     const key = inline.dataset.angleInline;
@@ -451,6 +569,13 @@
             const { html, cls } = buildDecoration(text);
             block.innerHTML = html;
             block.className = cls;
+            images.decorate(block);
+            if (block.classList.contains('has-images') && block.matches(widthDependentBlocks)) {
+                // A fitted or compressed line cannot flow around an image.
+                const run = block.querySelector('.md-fit-content, .md-track-content');
+                run.replaceWith(...run.childNodes);
+                block.classList.remove('line-fit', 'line-justify');
+            }
             if (!block.classList.contains('line-fit')) window.XSFSyllables?.decorate(block);
             layoutBlock(block);
             restoreCaretPos(block, caret);
@@ -532,15 +657,17 @@
         (async () => {
             const restoredHandle = await getStoredHandle();
             if (restoredHandle) {
-                fileHandle = restoredHandle;
                 try {
-                    const file = await fileHandle.getFile();
+                    const file = await restoredHandle.getFile();
                     const text = await file.text();
+                    fileHandle = restoredHandle;
                     loadIntoEditor(text);
                 } catch (e) {
                     console.log('Handle emmagatzemat no vàlid:', e);
+                    return;
                 }
             }
+            restoreImages();
         })();
 
         // ---- Sync File (Ctrl+Q) ----
@@ -566,12 +693,14 @@
                         }
                     }
 
-                    fileHandle = handle;
-                    await setStoredHandle(handle);
-
-                    const file = await fileHandle.getFile();
+                    const file = await handle.getFile();
                     const text = await file.text();
+                    ++imageSession;
+                    images.setIndex();
+                    fileHandle = handle;
                     loadIntoEditor(text);
+                    restoreImages();
+                    await setStoredHandle(handle);
                     await saveContent();
                 } catch (err) {
                     if (err.name !== 'AbortError') {
@@ -585,14 +714,19 @@
         }
 
         fallbackFileInput.addEventListener('change', (e) => {
-            const file = e.target.files[0];
+            const files = Array.from(e.target.files);
+            const file = files.find(item => /\.(md|markdown|txt)$/i.test(item.name));
             if (!file) return;
             const reader = new FileReader();
-            reader.onload = (evt) => {
+            reader.onload = async (evt) => {
+                ++imageSession;
+                fileHandle = null;
+                images.setIndex(await DocumentImages.imageIndex(files));
                 loadIntoEditor(evt.target.result);
                 saveContent();
             };
             reader.readAsText(file);
+            e.target.value = '';
         });
 
         document.addEventListener('keydown', (e) => {
@@ -695,9 +829,20 @@
 
         let composing = false;
         let insertingSoftLine = false;
+        // Chrome splits the nearest block box on Enter. Expose the inline
+        // source for the native edit so it splits the paragraph, not a float.
+        function prepareImageEdit() {
+            const selection = window.getSelection();
+            if (!selection.isCollapsed || !selection.focusNode) return;
+            const node = selection.focusNode;
+            const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+            element.closest('.md-image.is-ready')?.classList.remove('is-ready');
+        }
+
         function insertSoftLine(event) {
             if (composing || event.isComposing || !event.cancelable) return;
             event.preventDefault();
+            prepareImageEdit();
             insertingSoftLine = true;
             try {
                 document.execCommand('insertParagraph');
@@ -711,6 +856,7 @@
         });
         editor.addEventListener('beforeinput', (event) => {
             if (event.inputType === 'insertLineBreak') insertSoftLine(event);
+            else prepareImageEdit();
         });
         editor.addEventListener('compositionstart', () => { composing = true; });
         editor.addEventListener('compositionend', () => {
@@ -771,7 +917,24 @@
 
         editor.addEventListener('paste', (e) => {
             e.preventDefault();
-            document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+            const text = e.clipboardData.getData('text/plain');
+            if (!text) return;
+            const start = window.getSelection().getRangeAt(0);
+            let first = start.startContainer;
+            if (first === editor) first = editor.childNodes[start.startOffset];
+            while (first && first.parentNode !== editor) first = first.parentNode;
+            const previous = first?.previousElementSibling;
+            prepareImageEdit();
+            document.execCommand('insertText', false, text);
+            // The input event only decorates the final line of a multiline paste.
+            if (/[\r\n]/.test(text)) {
+                const last = getActiveBlock();
+                let block = previous?.nextElementSibling || editor.firstElementChild;
+                while (block && block !== last) {
+                    decorateBlock(block);
+                    block = block.nextElementSibling;
+                }
+            }
         });
     </script>
 </body>
