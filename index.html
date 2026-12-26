@@ -531,8 +531,7 @@
             content.style.letterSpacing = '';
             content.style.transform = '';
 
-            const units = [...content.querySelectorAll('.xsf-syllable')];
-            const last = units.at(-1);
+            const last = [...content.querySelectorAll('.xsf-syllable')].at(-1);
             if (!last || document.fonts.status === 'loading') return;
             const style = getComputedStyle(block);
             const left = content.getBoundingClientRect().left;
@@ -553,17 +552,20 @@
             const target = right - suffixWidth;
             const natural = text.getBoundingClientRect().right;
             const hasWordGaps = spacingUnits(content, text, natural, 'wordSpacing') > 0;
-            // Inter-character justification counts the components of a
-            // ligature, but Blink cannot expand those internal boundaries.
-            if (!hasWordGaps && natural < target && justifySyllables(layoutUnits(content), target - natural)) {
-                content.style.width = available + 'px';
-                return;
-            }
             const method = hasWordGaps ? 'inter-word' : 'inter-character';
             if (natural <= target + 0.05 && CSS.supports('text-justify', method)) {
                 content.style.width = `${available}px`;
                 content.style.textJustify = method;
                 content.classList.add('is-justified');
+                // Minimes are separate letters, even when the line breaker
+                // groups them. Keep native tracking unless ligatures leave
+                // a measurable shortfall at the last glyph.
+                if (hasWordGaps || last.getBoundingClientRect().right >= target - .1) return;
+                content.classList.remove('is-justified');
+                content.style.textJustify = '';
+            }
+            if (!hasWordGaps && natural < target && justifySyllables(layoutUnits(content), target - natural)) {
+                content.style.width = available + 'px';
                 return;
             }
             const property = hasWordGaps ? 'wordSpacing' : 'letterSpacing';

@@ -48,8 +48,9 @@ not a stock PNG. See the [Chromium license](icons/LICENSE.chromium).
   fill the space between the margins. Revealed syntax markers share that space
   while editing.
 - `\ Text` justifies the entire fragment on one line at the current font size.
-  It adjusts word spacing or, when there are no word spaces, syllable spacing
-  while keeping ligatures together. If tighter spacing cannot make the line
+  It adjusts word spacing or, when there are no word spaces, letter spacing.
+  Minimes are spaced individually. If ligatures prevent the browser from
+  filling the line, the editor uses whole syllables instead. If tighter spacing cannot make the line
   fit, the editor compresses it horizontally while preserving the text height.
 
 Put a space after the modifier. It goes at the start of the line or immediately

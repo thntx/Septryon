@@ -14,6 +14,41 @@ from selenium.webdriver.support.ui import WebDriverWait
 from check_images import FILES, Handler, PASSAGE, ROOT, SAMPLE
 
 OFFSET_TEXT = PASSAGE.split('pas4')[0] + 'pas 4\u00e8s m\u00e9s.'
+MINIMES = '\\ {8\u00f2lxbit1u4arupx4kxkijan\u00f3tib\u00f2lxn'
+
+
+def check_minimes(browser):
+    # Compare every caret against the original per-letter justification.
+    # Both layouts can hit the margins even if syllables bunch together.
+    assert browser.execute_script('''
+        const source = arguments[0];
+        loadIntoEditor(source);
+        const block = editor.firstElementChild, content = block.querySelector('.md-track-content');
+        const positions = () => {
+            const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+            const result = [], range = new Range();
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                for (let i=0; i<node.length; i++) {
+                    range.setStart(node,i);
+                    range.collapse(true);
+                    result.push(range.getBoundingClientRect().left);
+                }
+            }
+            return result;
+        };
+        for (const width of [760,480,620,740,760]) {
+            block.style.width = width+'px';
+            layoutBlock(block);
+            const actual = positions();
+            clearGaps(content);
+            content.style.width = width+'px';
+            content.style.textJustify = 'inter-character';
+            content.classList.add('is-justified');
+            if (positions().some((x,i) => Math.abs(x-actual[i])>.1)) return false;
+        }
+        return getMarkdown() === source;
+    ''', MINIMES), 'Forced minimes must be tracked by letter, not by syllable'
 
 
 def check_first_line(browser):
@@ -87,13 +122,14 @@ def audit(browser, out):
     errors = []
     ink, deviations, anchors = [], [], []
     first_errors = check_first_line(browser)
+    check_minimes(browser)
     assert browser.execute_script(r'''
         for(const prefix of ['', '\\ ']) for(const mode of ['','[',']','{','}']) {
             loadIntoEditor(prefix+mode+(mode==='}'?'2':'ka+').repeat(prefix?4:60));
             const block=editor.firstElementChild, units=[...block.querySelectorAll('.xsf-syllable')];
             const widths=()=>units.map(s=>s.getBoundingClientRect().width);
             const initial=widths();
-            if (!block.querySelector('[data-wrap-gap]')) return false;
+            if (!block.querySelector('[data-wrap-gap], .md-track-content.is-justified')) return false;
             // Force a new shaping run, bypassing Chrome's inline layout cache.
             block.hidden = true;
             void block.offsetWidth;
@@ -125,6 +161,7 @@ def audit(browser, out):
                 ('title', '# '+passage), ('bold', '**'+passage+'**'),
                 ('reset', '[ka+ka+  ka+ka+'*10), ('mode','{'+SAMPLE*3),
                 ('force', '\\ ka+ka+ka+ka+'), ('force-mixed', '\\ {2\u00e9skxbust\u00e8n\u00f3stadxk\u00f24txmmi'),
+                ('force-minimes', MINIMES),
                 ('force-reset', '\\ [ka+ka+  ka+ka+'), ('force-words', '\\ ka+ka+ ka+ka+'),
                 ('fit', '\u00ac ka+ka+ka+ka+'), ('centered','| ka+ka+ka+ka+')]:
             metrics = browser.execute_script(MEASURE, source)
