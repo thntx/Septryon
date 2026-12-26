@@ -58,6 +58,13 @@ test('angle brackets stay with adjacent syllables, even across a reset', () => {
     ]) assert.deepEqual(angleGroups(parts), groups, JSON.stringify(parts));
 });
 
+test('emergency syllable breaks cannot flank an invisible reset', () => {
+    assert.deepEqual(angleGroups(['ka','ka','  ','na','na'], true), [[1,3]]);
+    assert.deepEqual(angleGroups(['<','ka','  ','  ','ta','>',' ','ka'], true), [[0,5]]);
+    assert.deepEqual(angleGroups(['ka','  ',' ','ka',' ','ka'], true), [[0,1]]);
+    assert.deepEqual(angleGroups(['ka','\t','na','\u00a0','ta'], true), [[0,4]]);
+});
+
 test('integrals, minimes, cedilla and palatal n keep their distinct identities', () => {
     assert.deepEqual(split('AKA'), ['A', 'KA']);
     assert.deepEqual(split('{aka'), ['{a', 'ka']);

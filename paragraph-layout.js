@@ -2,8 +2,9 @@
 // offsets are changed when the column width or an image changes.
 function layoutUnits(block) {
     return [...block.querySelectorAll(
-        '.xsf-angle, :is(.xsf-syllable, .md-syntax.is-editing, .md-image-draft, ' +
-        '.md-image:not(.is-ready) .md-image-source):not(.xsf-angle *, .md-prefix)'
+        '.xsf-word:not(.is-long), .is-long .xsf-angle, ' +
+        ':is(.xsf-syllable, .md-syntax.is-editing, .md-image-draft, ' +
+        '.md-image:not(.is-ready) .md-image-source):not(.xsf-word:not(.is-long) *, .xsf-angle *, .md-prefix)'
     )];
 }
 
@@ -40,13 +41,12 @@ function justifySyllables(units, extra, offset = 0) {
 }
 
 function layoutParagraph(block) {
-    const units = layoutUnits(block);
     const markers = block.querySelectorAll('.md-image.is-ready:not(:has(.is-editing))');
     const set = (key, n) => block.style.setProperty('--wrap-' + key, n + 'px');
     clearGaps(block);
     block.classList.remove('wrap-image', 'wrap-manual', 'wrap-many');
     block.style.removeProperty('--wrap-shape');
-    if (!units.length) return;
+    for (const word of block.querySelectorAll('.is-long')) word.classList.remove('is-long');
     const bounds = block.getBoundingClientRect();
     const style = getComputedStyle(block);
     const padding = parseFloat(style.paddingLeft);
@@ -59,6 +59,15 @@ function layoutParagraph(block) {
     const beside = (rect, y) => y >= rect.top && y < rect.bottom;
     const middle = rect => (rect.top + rect.bottom) / 2;
     if (width <= 0) return;
+
+    // Measure the shaped, unbroken words against the full content column.
+    // Neither the current line remainder nor a frame can lower this limit.
+    const candidates = block.querySelectorAll('.xsf-word, .md-image-draft, .md-image-source.is-editing, ' +
+        '.md-image:not(.is-ready) .md-image-source');
+    const oversized = [...candidates].filter(word => word.getBoundingClientRect().width > width);
+    for (const word of oversized) word.classList.add('is-long');
+    const units = layoutUnits(block);
+    if (!units.length) return;
 
     // Reserve a strip at the right of each affected line. Its width is the
     // distance the second half must move to clear the centered frame. The
@@ -190,7 +199,10 @@ function layoutParagraph(block) {
     const frames = Array.from(markers, marker => marker.getBoundingClientRect());
     const rows = [];
     for (const unit of units) {
-        for (const r of unit.getClientRects()) {
+        // Chrome may return a separate rect per nested syllable even on
+        // one line. Only a visible image reference can span several lines.
+        const rects = unit.matches('.md-syntax') ? unit.getClientRects() : [unit.getBoundingClientRect()];
+        for (const r of rects) {
             const y = middle(r);
             if (!rows.length || y - rows.at(-1).y > r.height / 2) rows.push({y, cells: []});
             rows.at(-1).cells.push({unit, r});

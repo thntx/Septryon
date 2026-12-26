@@ -37,7 +37,16 @@
             if (!value) return;
             const span = document.createElement('span');
             span.className = 'md-image-' + kind;
-            span.textContent = value;
+            if (kind === 'name') {
+                for (const part of XSFSyllables.segment(value, 'minima').parts) {
+                    if (part.space) span.append(part.text);
+                    else {
+                        const piece = document.createElement('span');
+                        piece.textContent = part.text;
+                        span.append(piece);
+                    }
+                }
+            } else span.textContent = value;
             syntax.append(span);
         }
         const quoted = source.startsWith('@"');

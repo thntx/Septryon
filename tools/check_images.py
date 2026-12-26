@@ -144,8 +144,8 @@ def check_frame_edges(browser, out):
 
 def check_paragraph(browser, width, out):
     run = browser.execute_script
-    for suffix in ('', '\\'):
-        source = PASSAGE + suffix
+    short = 'ka na ' * 35 + PASSAGE[PASSAGE.index('@'):]
+    for source in (PASSAGE, PASSAGE + '\\', short):
         layout = run('''
             const text=arguments[0];
             loadIntoEditor(text);
@@ -161,11 +161,13 @@ def check_paragraph(browser, width, out):
                 source:getMarkdown()===text, color:getComputedStyle(block).color,
                 width:bounds.width, reserved:getComputedStyle(block,'::before').width};
         ''', source)
-        if out:
+        if out and source == PASSAGE:
             browser.save_screenshot(str(out / f'images-passage-{width}.png'))
         assert layout['source'] and layout['color']=='rgb(255, 255, 255)' and layout['safe'], layout
         assert abs(layout['center'])<.1 and abs(layout['top'])<.1, layout
-        if width >= 390:
+        # A word wider than either side but narrower than a whole line
+        # must move intact below the frame. Short words can use both sides.
+        if source == short and width >= 390:
             assert layout['both'], layout
     print('Centered passage', width, 'px:', 'two sides' if layout['both'] else 'below frame')
     run('loadIntoEditor(arguments[0])', DOCUMENT)

@@ -42,7 +42,7 @@
 
         #editor {
             opacity: 0;
-            width: 100%; max-width: 800px;
+            width: 100%; min-width: 0; max-width: 800px;
             padding: 40px 20px;
             font-family: 'XSF Didona', serif;
             font-size: 3rem;
@@ -65,10 +65,12 @@
         #editor > div:has(+ [data-soft-line]) { margin-bottom: 0; }
 
         /* Inline boxes preserve shaping across syllables, unlike wbr or inline-block. */
-        .xsf-run { line-break: anywhere; white-space: pre-wrap; }
+        .xsf-run { white-space: pre-wrap; }
+        .xsf-word, .xsf-word .xsf-run { white-space: pre; }
+        .xsf-word.is-long, .xsf-word.is-long .xsf-run { white-space: pre-wrap; line-break: anywhere; }
         .xsf-syllable { white-space: pre; word-break: normal; }
         .xsf-reset { white-space: pre; text-justify: none; }
-        .xsf-angle, .xsf-angle .xsf-run { text-wrap-mode: nowrap; }
+        .xsf-word .xsf-angle, .xsf-word .xsf-angle .xsf-run { text-wrap-mode: nowrap; }
         @supports not (text-justify: none) {
             #editor { text-align: start; }
             #editor > div:not(:has(.xsf-reset)) { text-align: justify; }
@@ -142,8 +144,7 @@
         .md-image-source.is-editing {
             font: normal 0.54em/1.3 Georgia, 'Times New Roman', serif;
             vertical-align: .35em;
-            white-space: pre-wrap;
-            overflow-wrap: anywhere;
+            white-space: pre;
             opacity: 1;
         }
         .md-image-name, .md-image-number {
@@ -152,6 +153,8 @@
             margin-inline: .04em;
         }
         .md-image-number { font-feature-settings: "ss01" 1; }
+        .is-long > .md-image-name { white-space: pre-wrap; line-break: anywhere; }
+        .md-image-name > span { white-space: pre; }
         .md-image:not(.is-ready) .md-image-source {
             cursor: pointer;
             text-decoration: underline dotted #777;
@@ -160,6 +163,7 @@
         .md-image:not(.is-ready) .md-image-space,
         .md-image:has(.is-editing) .md-image-space {
             font: inherit;
+            white-space: pre-wrap;
         }
         .md-image.is-ready:not(:has(.is-editing)) {
             /* Didona's verticals are 2.8 times its hairlines, with flat serifs. */
@@ -251,9 +255,9 @@
     <input type="file" id="fallbackFileInput" accept=".md,.txt,.markdown,image/*" multiple hidden>
     <input type="file" id="fallbackImages" accept="image/*" multiple hidden>
 
-    <script src="xsf-syllables.js?v=8"></script>
-    <script src="paragraph-layout.js?v=1"></script>
-    <script src="document-images.js?v=8"></script>
+    <script src="xsf-syllables.js?v=9"></script>
+    <script src="paragraph-layout.js?v=2"></script>
+    <script src="document-images.js?v=9"></script>
     <script src="edit-history.js?v=1"></script>
     <script>
         const editor = document.getElementById('editor');

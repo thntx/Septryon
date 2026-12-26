@@ -148,11 +148,17 @@
         return { parts, mode };
     }
 
-    function angleGroups(parts) {
+    function angleGroups(parts, protectResets = false) {
         const cuts = parts.map(() => false);
         const separator = part => part === ' ' || /[\r\n]/.test(part);
         const bridge = part => /^(?: {2}|[^\S \r\n])+$/u.test(part);
         for (let i = 0; i < parts.length; i++) {
+            // Even in an overlong word the invisible reset must never
+            // become a line break. Bind both of its neighbours together.
+            if (protectResets && bridge(parts[i])) {
+                if (i && !separator(parts[i-1])) cuts[i] = true;
+                if (i+1 < parts.length && !separator(parts[i+1])) cuts[i+1] = true;
+            }
             if (/<\p{M}*$/u.test(parts[i])) {
                 for (let j = i + 1; j < parts.length && !separator(parts[j]); j++) {
                     cuts[j] = true;
@@ -176,35 +182,76 @@
         return groups;
     }
 
+    function wrapWords(block, units) {
+        // A null marks an image reference, which has its own layout.
+        // Keep inline Markdown fragments linked when a word straddles them.
+        const parts = units.map(node => node ? node.textContent : ' ');
+        const guards = angleGroups(parts, true);
+        const doc = block.ownerDocument;
+        const wrap = (first, last, cls) => {
+            const span = doc.createElement('span');
+            span.className = cls;
+            if (first.parentNode === last.parentNode) {
+                first.before(span);
+                const after = last.nextSibling;
+                while (span.nextSibling !== after) span.append(span.nextSibling);
+                return span;
+            }
+            const range = doc.createRange();
+            range.setStartBefore(first);
+            range.setEndAfter(last);
+            span.append(range.extractContents());
+            range.insertNode(span);
+            return span;
+        };
+        block.querySelectorAll('.md-inline').forEach((inline, index) => {
+            inline.dataset.angleInline = index;
+        });
+        for (const [first, last] of guards.reverse()) {
+            const guard = wrap(units[first], units[last], 'xsf-angle');
+            units[first] = units[last] = guard;
+        }
+        for (let i = parts.length - 1; i >= 0; i--) {
+            if (parts[i] === ' ') continue;
+            const last = i;
+            while (i > 0 && parts[i-1] !== ' ') i--;
+            wrap(units[i], units[last], 'xsf-word');
+        }
+    }
+
     function decorate(block) {
         const document = block.ownerDocument;
         const walker = document.createTreeWalker(block, 4);
         const nodes = [];
         while (walker.nextNode()) nodes.push(walker.currentNode);
         const justified = block.classList.contains('line-justify');
-        const angles = !justified && /[<>]/.test(block.textContent);
         const units = [];
         let leading = justified, afterOpener = false;
         let mode = 'kib';
         for (const node of nodes) {
             // Monospace Markdown syntax starts a separate font-shaping run.
-            if (node.parentElement.closest('.md-syntax')) { mode = 'kib'; continue; }
+            const syntax = node.parentElement.closest('.md-syntax');
+            if (syntax) {
+                if (syntax.matches('.md-image-source, .md-image-draft')) units.push(null);
+                mode = 'kib';
+                continue;
+            }
             const result = segment(node.data, mode);
             mode = result.mode;
-            if (!angles && !result.parts.some(p => !p.space || p.text.includes('  '))) continue;
+            if (!result.parts.length) continue;
             const run = document.createElement('span');
             run.className = 'xsf-run';
             for (const part of result.parts) {
                 if (part.space) {
                     leading = false;
-                    const chunks = angles ? part.text.match(/ {2}| |\r\n|[\s]/gu) : part.text.split(/( {2})/);
+                    const chunks = part.text.match(/ {2}| |\r\n|[\s]/gu);
                     for (const chunk of chunks) {
                         if (chunk === '  ') {
                             const reset = document.createElement('span');
                             reset.className = 'xsf-reset';
                             reset.textContent = chunk;
                             run.append(reset);
-                            if (angles) units.push(reset);
+                            units.push(reset);
                         } else if (chunk) {
                             // A space beside a displaced syllable must carry
                             // its caret with it, even on the far side of a frame.
@@ -212,7 +259,7 @@
                             whitespace.className = 'xsf-space';
                             whitespace.textContent = chunk;
                             run.append(whitespace);
-                            if (angles) units.push(whitespace);
+                            units.push(whitespace);
                         }
                     }
                 } else {
@@ -242,27 +289,12 @@
                         }
                     } else syllable.textContent = part.text;
                     run.append(syllable);
-                    if (angles) units.push(syllable);
+                    units.push(syllable);
                 }
             }
             node.replaceWith(run);
         }
-        if (!angles) return;
-        const groups = angleGroups(units.map(node => node.textContent));
-        if (!groups.length) return;
-        // A protected pair can straddle Markdown; keep cloned inline fragments linked.
-        block.querySelectorAll('.md-inline').forEach((inline, index) => {
-            inline.dataset.angleInline = index;
-        });
-        for (const [first, last] of groups.reverse()) {
-            const range = document.createRange();
-            range.setStartBefore(units[first]);
-            range.setEndAfter(units[last]);
-            const group = document.createElement('span');
-            group.className = 'xsf-angle';
-            group.append(range.extractContents());
-            range.insertNode(group);
-        }
+        if (!justified) wrapWords(block, units);
     }
 
     return { segment, decorate, angleGroups };

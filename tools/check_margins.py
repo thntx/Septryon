@@ -51,6 +51,67 @@ def check_minimes(browser):
     ''', MINIMES), 'Forced minimes must be tracked by letter, not by syllable'
 
 
+def check_word_breaks(browser):
+    results = browser.execute_script(r'''
+        const errors = [];
+        for (const word of ['ka+'.repeat(7), 'ka+ka+-ka+ka+ka+', 'ka+**ka+ka+**ka+ka+',
+                '[ka+ka+ka+  ka+ka+ka+', ']ka+ka+ka+ka+ka+', 'ka+ka+<ka+ka+ka+>',
+                '{8\u00f2lxbit1u4arupx4', '}1234qwerty', 'ka+ka+\u00a0ka+ka+ka+']) {
+            const source = 'ka+ka+ '+word;
+            loadIntoEditor(source);
+            const block = editor.firstElementChild;
+            const words = block.querySelectorAll('.xsf-word');
+            if (words.length !== 2) { errors.push([word, 'word count', words.length]); continue; }
+            const cells = [...words[1].querySelectorAll('.xsf-syllable')];
+            const width = words[1].getBoundingClientRect().width;
+            const line = e => Math.round((e.getBoundingClientRect().top-block.getBoundingClientRect().top)/72);
+            for (const delta of [8,0,-1,-25,0,8]) {
+                block.style.width = (width+delta)+'px';
+                layoutBlock(block);
+                const rows = new Set(cells.map(line));
+                if (delta < 0 ? rows.size < 2 : rows.size !== 1 || !rows.has(1))
+                    errors.push([word, delta, [...rows]]);
+                for (const cell of cells) {
+                    if (cell.getBoundingClientRect().height > 72) errors.push([word, 'split syllable']);
+                }
+                for (const reset of block.querySelectorAll('.xsf-reset')) {
+                    if (reset.getBoundingClientRect().width || line(reset.previousSibling)!==line(reset.nextSibling))
+                        errors.push([word, 'broken reset']);
+                }
+                if (getMarkdown() !== source) errors.push([word, 'source changed']);
+            }
+        }
+        // The entire image reference, including its @, moves together.
+        const source = 'ka+'.repeat(7)+' @xkr\u00f3m.2.4.-1';
+        loadIntoEditor(source);
+        const line = editor.firstElementChild;
+        editor.focus();
+        restoreCaretPos(line,source.length);
+        updateSyntaxVisibility();
+        for (const width of [225,280,320,380]) {
+            line.style.width = width+'px';
+            layoutBlock(line);
+            const ref = line.querySelector('.md-image-source');
+            if (ref.getClientRects().length !== 1 || getMarkdown() !== source ||
+                saveCaretPos(line) !== source.length) errors.push(['reference', width]);
+        }
+        editor.blur();
+        // This word fits the full column but not the space beside a plate.
+        for (const side of [0,1,2]) {
+            const text = 'ka+'.repeat(25);
+            loadIntoEditor(text+' @lluna.'+side+'.3');
+            const frame = editor.querySelector('.md-image').getBoundingClientRect();
+            const cells = [...editor.querySelectorAll('.xsf-syllable')];
+            const rows = new Set(cells.map(e=>e.getBoundingClientRect().top));
+            if (rows.size !== 1 || Math.min(...rows) < frame.bottom)
+                errors.push(['split beside image', side, [...rows], frame.bottom]);
+        }
+        return errors;
+    ''')
+    assert not results, results
+    print('Whole words, one-pixel threshold, resets, inline styles and frame clearance OK', flush=True)
+
+
 def check_first_line(browser):
     results = browser.execute_script('''
         const [text, name] = arguments, errors=[];
@@ -96,7 +157,8 @@ const frames = [...block.querySelectorAll('.md-image.is-ready')].map(marker=>{
 });
 const rows = new Map(), lh = parseFloat(css.lineHeight);
 const gap = Math.min(20, .04*(right-left));
-for (const unit of block.querySelectorAll('.xsf-syllable, .md-fit-content')) {
+for (const unit of block.querySelectorAll('.xsf-word:not(.is-long), .is-long .xsf-angle, ' +
+      '.is-long .xsf-syllable:not(.xsf-angle *), .line-justify .xsf-syllable, .md-fit-content')) {
     const r = unit.getBoundingClientRect();
     const y = r.top + r.height/2;
     const n = Math.floor((y-bounds.top)/lh);
@@ -121,6 +183,7 @@ def audit(browser, out):
     passage = PASSAGE.split(' @')[0]
     errors = []
     ink, deviations, anchors = [], [], []
+    check_word_breaks(browser)
     first_errors = check_first_line(browser)
     check_minimes(browser)
     assert browser.execute_script(r'''
@@ -143,6 +206,7 @@ def audit(browser, out):
             dict(width=width, height=1200, deviceScaleFactor=1, mobile=width < 700))
         for label, source in [
                 ('plain', passage), ('continuous', SAMPLE*4), ('center', PASSAGE),
+                ('short', 'ka na '*35 + '@lluna.0.2'),
                 ('portrait', passage+' @lluna.0.3'), ('left', passage+' @lluna.1.3'),
                 ('right', passage+' @lluna.2.3'), ('offset', passage+' @mar.0.2.1'),
                 ('double', '@lluna.1.2 @lluna.2.2 '+passage),
@@ -209,7 +273,7 @@ def audit(browser, out):
                     ink.append((end-x-box[2],width,label,row['n'],'end'))
             if out and label in ('center', 'right', 'offset','xkrom','end','end1'):
                 browser.save_screenshot(str(out / f'margin-{width}-{label}.png'))
-            if label == 'center' and width >= 390:
+            if label == 'short' and width >= 390:
                 assert browser.execute_script('''
                     const frame=editor.querySelector('.md-image').getBoundingClientRect();
                     const right=[...editor.querySelectorAll('.xsf-syllable')].filter(s=>{

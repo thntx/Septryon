@@ -79,7 +79,7 @@ center (0), three lines and no offset. Position is numeric only: 0 centers,
 - `@mar.0.2` centers the image. A single image in a paragraph is positioned
   from the first line even if its reference is at the end. Text flows across
   both sides in reading order, continuing below if the columns are too narrow
-  for whole syllables. By itself on a line, the image reserves a separate block.
+  for whole words. By itself on a line, the image reserves a separate block.
 - `@mar.0.0` sets the height to zero, fitting the outer frame to both
   text margins. The image height follows its aspect ratio.
 - `@mar.2.3.2` places a three-line frame on the right, two lines below
@@ -125,10 +125,17 @@ The caret and selection stay where they were.
 
 ### XSF Line Wrapping
 
-Spaceless XSF text wraps at syllable boundaries without inserting spaces, hyphens,
-soft hyphens or invisible characters into the document. Copying and saving retain
-the original text. `xsf-syllables.js` runs locally and does not call a translator
-or require the original Catalan words.
+Normal lines wrap only at single visible spaces. A double space is a zero-width
+mode reset, not a break. Punctuation, hyphens and inline Markdown do not split
+a word. A word that fits a full line moves intact to the next available line,
+even if the remaining space beside an image is too narrow.
+
+Only a word wider than the full text column can wrap at syllable boundaries.
+This is measured after font shaping and recalculated as the column changes.
+The fallback never breaks directly before or after a double-space reset.
+No spaces, hyphens or invisible characters are added to the document.
+`xsf-syllables.js` remains available for independent use via
+`XSFSyllables.segment(text)` and does not require the original Catalan words.
 
 The segmenter uses XSF's explicit vowel nuclei (`a e i o u x`), semivowels
 (`y w 6 2`), codas and Catalan complex onsets. Two written vowels remain a hiatus;
@@ -150,7 +157,7 @@ allows wrapping between them while keeping shaping continuous across element
 boundaries. This preserves kerning and persistent font modes, unlike `<wbr>` in
 the tested browser. `paragraph-layout.js` measures each line after shaping.
 It preserves native justification where it fills the column and distributes
-any remaining space between complete syllables. Each side of a centered
+any remaining space between words (or protected groups in an oversized word). Each side of a centered
 frame is justified independently. The final line stays natural unless explicitly
 justified. Double spaces retain the font's zero-width reset.
 
