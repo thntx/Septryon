@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- A zero-width space keeps browsers from substituting the page URL. -->
     <title>&#8203;</title>
+    <link rel="preload" href="fonts/XSF-Didona-Regular.woff2?v=2.006" as="font" type="font/woff2" crossorigin>
     <link rel="icon" href="icons/tab-reference.png" type="image/png">
     <link rel="icon" href="icons/tab-light.ico" media="(prefers-color-scheme: light)">
     <link rel="icon" href="icons/tab-dark.ico" media="(prefers-color-scheme: dark)">
@@ -35,6 +36,7 @@
         }
 
         #editor {
+            opacity: 0;
             width: 100%; max-width: 800px;
             padding: 40px 20px;
             font-family: 'XSF Didona', serif;
@@ -46,6 +48,12 @@
             caret-color: var(--text);
             text-align: justify;
             white-space: pre-wrap;
+        }
+
+        #editor.is-typeset { opacity: 1; }
+        @media (prefers-reduced-motion: no-preference) {
+            #editor.is-typeset { animation: reveal 340ms ease-out; }
+            @keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
         }
 
         #editor > div { margin-bottom: 0.6em; min-height: 1.5em; }
@@ -119,10 +127,10 @@
         /* Local plates. The outside edge, including the mat, occupies N lines. */
         .has-images { display: flow-root; }
         .md-image { text-justify: none; }
+        .md-image-draft,
         .md-image:not(.is-ready) .md-image-source,
         .md-image-source.is-editing {
-            font-size: 0.44em;
-            line-height: normal;
+            font: normal 0.54em/1.3 Georgia, 'Times New Roman', serif;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
             opacity: 0.8;
@@ -137,16 +145,20 @@
             font: inherit;
         }
         .md-image.is-ready:not(:has(.is-editing)) {
-            --mat: clamp(3px, 0.1em, 6px);
+            /* Didona's verticals are 2.8 times its hairlines, with flat serifs. */
+            --mat: clamp(4px, 0.06em + var(--lines) * 1.25px, 9px);
+            --stem: clamp(2px, 1.5px + var(--lines) * 0.5px, 3px);
+            --serif: 2px;
+            --inset: calc(var(--mat) + var(--stem) + var(--serif));
             --trim: calc(2 * (var(--mat) + 1px));
-            --corner: linear-gradient(#c6c6c6, #c6c6c6);
+            --plate-width: calc((var(--lines) * 1lh - var(--trim)) * var(--ratio) + 2 * var(--inset));
+            --ink: color-mix(in srgb, currentColor 74%, var(--bg));
             display: block;
             position: relative;
-            --plate-width: calc((var(--lines) * 1lh - var(--trim)) * var(--ratio) + var(--trim));
             width: var(--plate-width);
             max-width: 100%;
-            border: 1px solid #525252;
-            padding: var(--mat);
+            border-block: 1px solid var(--ink);
+            padding: var(--mat) var(--inset);
             cursor: text;
             background: var(--bg);
         }
@@ -160,15 +172,8 @@
         .md-image.is-ready:not(:has(.is-editing))::after {
             content: "";
             position: absolute;
-            inset: -1px;
-            background:
-                var(--corner) left top, var(--corner) right top,
-                var(--corner) left bottom, var(--corner) right bottom,
-                var(--corner) left top, var(--corner) right top,
-                var(--corner) left bottom, var(--corner) right bottom;
-            background-size: 8px 1px, 8px 1px, 8px 1px, 8px 1px,
-                             1px 8px, 1px 8px, 1px 8px, 1px 8px;
-            background-repeat: no-repeat;
+            inset: 0 var(--serif);
+            border-inline: var(--stem) solid var(--ink);
         }
         .md-image.is-ready:not(:has(.is-editing))[data-side="center"] {
             clear: both;
@@ -195,7 +200,7 @@
     <input type="file" id="fallbackImages" accept="image/*" multiple hidden>
 
     <script src="xsf-syllables.js?v=7"></script>
-    <script src="document-images.js?v=1"></script>
+    <script src="document-images.js?v=2"></script>
     <script>
         const editor = document.getElementById('editor');
         const fallbackFileInput = document.getElementById('fallbackFileInput');
@@ -333,21 +338,24 @@
 
         let shownSyntax = [];
 
-        function updateSyntaxVisibility() {
+        function updateSyntaxVisibility(typing = false) {
             const sel = window.getSelection();
             let next = [];
             if (document.activeElement === editor && sel?.isCollapsed && editor.contains(sel.focusNode)) {
                 const block = getActiveBlock();
                 const node = sel.focusNode.nodeType === Node.TEXT_NODE ? sel.focusNode.parentElement : sel.focusNode;
                 const inline = node.closest('.md-inline');
-                const image = node.closest('.md-image-source');
+                const dot = node.closest('.md-image-dot');
+                const image = dot ? dot.previousElementSibling?.querySelector('.md-image-source') :
+                    node.closest('.md-image-source');
                 const prefix = block?.firstElementChild;
                 const prefixOffset = prefix?.classList.contains('md-prefix') ? saveCaretPos(block) : null;
                 if (prefixOffset !== null && prefixOffset <= prefix.textContent.length) {
                     next = [prefix];
                 } else if (image) {
-                    const offset = saveCaretPos(image);
-                    if (offset > 0 && offset < image.textContent.length) next = [image];
+                    const offset = dot ? image.textContent.length : saveCaretPos(image);
+                    if (offset > 0 && (offset < image.textContent.length || typing === true ||
+                        shownSyntax.includes(image))) next = [image];
                 } else if (inline) {
                     const offset = saveCaretPos(inline);
                     const key = inline.dataset.angleInline;
@@ -554,7 +562,7 @@
             editor.querySelectorAll(widthDependentBlocks).forEach(layoutBlock);
         }
 
-        function decorateBlock(block) {
+        function decorateBlock(block, typing = false) {
             if (!block || block === editor) return;
             const text = block.textContent;
             const caret = saveCaretPos(block);
@@ -579,7 +587,7 @@
             if (!block.classList.contains('line-fit')) window.XSFSyllables?.decorate(block);
             layoutBlock(block);
             restoreCaretPos(block, caret);
-            updateSyntaxVisibility();
+            updateSyntaxVisibility(typing);
         }
 
         let layoutWidth;
@@ -654,7 +662,7 @@
         // Auto-load on init from localStorage / Stored File Handle
         loadIntoEditor(localStorage.getItem(STORAGE_KEY) || '');
 
-        (async () => {
+        async function restoreDocument() {
             const restoredHandle = await getStoredHandle();
             if (restoredHandle) {
                 try {
@@ -668,7 +676,14 @@
                 }
             }
             restoreImages();
-        })();
+        }
+
+        // Request Didona even for an empty document. A failed font must not
+        // leave the editor hidden, and the fallback should never flash first.
+        Promise.allSettled([
+            document.fonts.load('48px "XSF Didona"'),
+            restoreDocument()
+        ]).then(() => editor.classList.add('is-typeset'));
 
         // ---- Sync File (Ctrl+Q) ----
 
@@ -875,7 +890,7 @@
                 if (block.previousElementSibling) decorateBlock(block.previousElementSibling);
                 decorateBlock(block);
             } else if (block) {
-                decorateBlock(block);
+                decorateBlock(block, true);
             }
 
             updatePlaceholder();

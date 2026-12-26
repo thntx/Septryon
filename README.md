@@ -12,6 +12,10 @@ until the caret enters the formatted fragment or moves to the block prefix, wher
 they appear in a smaller monospace font. Saving retains the original Markdown.
 Font checksums are in `fonts/manifest.json`.
 
+The editor waits for Didona before fading in, including on an empty page.
+Reduced-motion settings skip the animation. If the font fails to load, the
+editor remains usable with the fallback font.
+
 ### Tab icon
 
 The blank tab title sits between two crosses. The favicon mirrors Chrome's
@@ -64,8 +68,10 @@ document or click the reference to select the images separately.
 - `@"cel de nit".right.3` supports spaces or dots in a filename. Code spans
   and escaped references such as `\@mar` stay literal.
 
-The frame scales down to fit the column without cropping or stretching the
-image. Click a rendered image to edit its source. Only the original reference
+The frame uses Didona-style vertical strokes and hairline serifs. It scales
+down to fit the column without cropping or stretching the image. References
+stay in Latin type from the first `@` until you finish typing the options and
+leave the reference. Click a rendered image to edit it. Only the original reference
 is saved; files stay on the device. Missing references remain visible and
 clickable. Names are case-insensitive; when a basename occurs more than once,
 the lookup order is PNG, WebP, JPG, JPEG, AVIF, GIF, SVG, BMP. Subfolders

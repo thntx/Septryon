@@ -9,13 +9,19 @@
     const key = name => name.normalize('NFC').toLowerCase();
 
     // Reserve dots for options. Quotes allow spaces and dots in the basename.
-    function* references(text) {
-        const pattern = /(?<![\p{L}\p{M}\p{N}_@\\])@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.(left|right|center))?(?:\.([1-9]\d*))?(?![\p{L}\p{M}\p{N}_\/\\@-]|\.[\p{L}\p{M}\p{N}_-])/gu;
-        for (const match of text.matchAll(pattern)) {
-            const [source, quoted, plain, side, count] = match;
+    function* references(text, includeDrafts = false) {
+        // Keep the entire token in Latin while a quote or option is incomplete.
+        const token = /(?<![\p{L}\p{M}\p{N}_@\\])@(?:"[^"\r\n]*"?|[\p{L}\p{M}\p{N}_-]*)(?:\.[\p{L}\p{M}\p{N}_-]+)*(?![\p{L}\p{M}\p{N}_\/\\@-]|\.[\p{L}\p{M}\p{N}_-])/gu;
+        const complete = /^@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.(left|right|center))?(?:\.([1-9]\d*))?$/u;
+        for (const match of text.matchAll(token)) {
+            const source = match[0];
+            const [, quoted, plain, side, count] = source.match(complete) || [];
             const name = quoted ?? plain;
             const lines = Number(count || 3);
-            if (!Number.isSafeInteger(lines) || !name.trim() || /^\.+$/.test(name)) continue;
+            if (!Number.isSafeInteger(lines) || !name?.trim() || /^\.+$/.test(name)) {
+                if (includeDrafts) yield { source, index: match.index };
+                continue;
+            }
             yield { source, index: match.index, name, side: side || 'center', lines };
         }
     }
@@ -122,19 +128,33 @@
                 const text = node.data;
                 const fragment = document.createDocumentFragment();
                 let from = 0;
-                for (const ref of references(text)) {
+                for (const ref of references(text, true)) {
                     const start = ref.index, end = start + ref.source.length;
+                    fragment.append(text.slice(from, start));
+                    from = end;
+                    const syntax = document.createElement('span');
+                    syntax.textContent = ref.source;
+                    if (!ref.name) {
+                        syntax.className = 'md-syntax md-image-draft';
+                        fragment.append(syntax);
+                        continue;
+                    }
                     const marker = document.createElement('span');
                     marker.className = 'md-image';
                     marker.dataset.name = ref.name;
                     marker.dataset.side = ref.side;
                     marker.style.setProperty('--lines', ref.lines);
-                    const syntax = document.createElement('span');
                     syntax.className = 'md-syntax md-image-source';
-                    syntax.textContent = ref.source;
                     marker.append(syntax);
-                    fragment.append(text.slice(from, start), marker);
-                    from = end;
+                    fragment.append(marker);
+                    // A final period may be punctuation or the start of the next option.
+                    if (text[end] === '.') {
+                        const dot = document.createElement('span');
+                        dot.className = 'md-syntax md-image-draft md-image-dot';
+                        dot.textContent = '.';
+                        fragment.append(dot);
+                        from++;
+                    }
                 }
                 if (from) {
                     fragment.append(text.slice(from));
@@ -178,7 +198,7 @@
             if (!marker || !window.getSelection().isCollapsed) return;
             const source = marker.querySelector('.md-image-source');
             if (!marker.classList.contains('is-ready')) {
-                window.getSelection().collapse(source.firstChild, source.textContent.length);
+                window.getSelection().collapse(marker, marker.childNodes.length);
                 chooseFolder();
             } else if (!marker.querySelector('.is-editing')) {
                 editor.focus();

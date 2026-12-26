@@ -75,8 +75,18 @@ def check(url, out):
     with webdriver.Chrome(options=options) as browser:
         run = browser.execute_script
         wait = WebDriverWait(browser, 12)
+        # Hold the font promise so even a warm local cache exercises the hidden state.
+        hold = browser.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': '''
+            const loadFace = document.fonts.load.bind(document.fonts);
+            const gate = new Promise(resolve => window.releaseFont = resolve);
+            document.fonts.load = (...args) => Promise.all([loadFace(...args), gate]).then(([faces]) => faces);
+        '''})
         browser.get(url)
-        browser.execute_async_script('document.fonts.ready.then(arguments[0])')
+        assert run('return getComputedStyle(editor).opacity') == '0'
+        run('window.releaseFont()')
+        wait.until(lambda _: run('return editor.classList.contains("is-typeset")'))
+        assert run('return document.fonts.check(\'48px "XSF Didona"\')')
+        browser.execute_cdp_cmd('Page.removeScriptToEvaluateOnNewDocument', hold)
         result = browser.execute_async_script(FILES, DOCUMENT)
         assert result is False, result
         assert run('return getMarkdown()') == DOCUMENT
@@ -88,6 +98,11 @@ def check(url, out):
         assert run('return !editor.querySelector(".md-image-source.is-editing")')
         browser.refresh()
         wait.until(lambda _: run(ready))
+        wait.until(lambda _: run('return getComputedStyle(editor).opacity') == '1')
+        assert run('''
+            return matchMedia('(prefers-reduced-motion: reduce)').matches ||
+                getComputedStyle(editor).animationName === 'reveal'
+        ''')
         assert run('return getMarkdown()') == DOCUMENT
         for width in (1280, 390, 320):
             browser.execute_cdp_cmd('Emulation.setDeviceMetricsOverride',
@@ -103,15 +118,17 @@ def check(url, out):
                     const cells = [...block.querySelectorAll('.xsf-syllable')].map(rect);
                     const touch = cells.filter(c => c.top < box.bottom && c.bottom > box.top);
                     return {x:box.x-bounds.x,y:box.y-bounds.y,w:box.width,h:box.height,
-                        pad:2*(1+parseFloat(style.paddingLeft)),block:bounds.height,span:bounds.width,
+                        padX:2*parseFloat(style.paddingLeft),
+                        padY:2*(parseFloat(style.borderTopWidth)+parseFloat(style.paddingTop)),
+                        block:bounds.height,span:bounds.width,
                         alongside:touch.length, overlaps:touch.some(c=>c.right>box.left && c.left<box.right)};
                 });
             ''')
             print(width, 'px:', [(round(b['w']), round(b['h'])) for b in boxes], flush=True)
             for i, (box, ratio, lines) in enumerate(zip(boxes, [.8,2,.8,2,2,2,1], [3,3,2,2,1,1,1])):
-                pad = box['pad']
-                assert abs((box['w']-pad)/(box['h']-pad) - ratio) < .002, box
-                assert abs(box['h'] - min(lines*72, (box['span']-pad)/ratio+pad)) < .1, box
+                x, y = box['padX'], box['padY']
+                assert abs((box['w']-x)/(box['h']-y) - ratio) < .002, box
+                assert abs(box['h'] - min(lines*72, (box['span']-x)/ratio+y)) < .1, box
                 expected_x = (box['span']-box['w']) * [0, .5, 1, .5, 1, 0, .5][i]
                 assert abs(box['x']-expected_x) < .1 and not box['overlaps'], box
                 if i in (0, 2):
@@ -129,7 +146,17 @@ def check(url, out):
         edit.send_keys(Keys.BACKSPACE)
         assert run('return getMarkdown()') == DOCUMENT
         run("loadIntoEditor(''); editor.focus(); restoreCaretPos(editor.firstChild,0)")
-        edit.send_keys('@mar.right.2', Keys.ENTER, 'ka')
+        typed = ''
+        for ch in '@mar.right.2':
+            edit.send_keys(ch)
+            typed += ch
+            assert run('return getMarkdown()') == typed
+            assert run('''
+                const text = [...editor.querySelectorAll('.md-image-source,.md-image-draft')];
+                return text.map(n=>n.textContent).join('') === getMarkdown() && text.every(n =>
+                    getComputedStyle(n).fontFamily.includes("Georgia") && n.getBoundingClientRect().width > 0);
+            '''), run('return editor.innerHTML')
+        edit.send_keys(Keys.ENTER, 'ka')
         assert run('return getMarkdown()') == '@mar.right.2\n\nka', run('return editor.innerHTML')
         wait.until(lambda _: run('return !!editor.querySelector(".md-image.is-ready")'))
         assert browser.execute_async_script('''
@@ -145,6 +172,7 @@ def check(url, out):
             run("loadIntoEditor(arguments[0]); editor.focus(); restoreCaretPos(editor.firstChild,arguments[0].length)", token)
             edit.send_keys(' ka')
             assert run('return getMarkdown()') == token + ' ka', run('return editor.innerHTML')
+            assert run('return !!editor.querySelector(".md-image.is-ready:not(:has(.is-editing))") && !!editor.querySelector(".xsf-syllable")')
         run(r'''
             loadIntoEditor(''); editor.focus(); restoreCaretPos(editor.firstChild,0);
             const data = new DataTransfer();
@@ -164,9 +192,16 @@ def check(url, out):
                 assert run('return editor.firstChild.offsetHeight') == 216
         run("loadIntoEditor('@mar'); images.setIndex()")
         assert run('return !editor.querySelector(".md-image.is-ready") && getMarkdown()==="@mar"')
+        browser.execute_cdp_cmd('Emulation.setEmulatedMedia', {
+            'features': [{'name': 'prefers-reduced-motion', 'value': 'reduce'}]})
+        browser.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {
+            'source': 'document.fonts.load = () => Promise.reject(new Error("test font failure"));'})
+        browser.refresh()
+        wait.until(lambda _: run('return getComputedStyle(editor).opacity') == '1')
+        assert run('return getComputedStyle(editor).animationName') == 'none'
         errors = [log for log in browser.get_log('browser') if log['level'] == 'SEVERE']
         assert not errors, errors
-        print('Images, editing, exact source, autosave and reload OK')
+        print('Frames, Latin references, editing, autosave, reload, fade and font fallback OK')
 
 
 class Handler(SimpleHTTPRequestHandler):

@@ -17,6 +17,14 @@ test('Unicode names and quoted names are literal', () => {
     assert.deepEqual([...references(text)].map(ref => ref.name), ['S\u00e8ptry\u00f3n-2_A', 'la nit.01']);
 });
 
+test('draft tokens remain intact for Latin rendering, but cannot load files', () => {
+    for (const token of ['@', '@"cel de', '@mar.r', '@mar.righ', '@mar.left.0']) {
+        assert.deepEqual([...references(token)], []);
+        assert.deepEqual([...references(token, true)], [{source: token, index: 0}]);
+    }
+    assert.deepEqual([...references('a@mar \\@mar', true)], []);
+});
+
 test('ignore mail, escapes, paths, extensions and invalid sizes, without matching a prefix', () => {
     for (const literal of ['a@b.cat', 'a+test@nom', '\\@escapada', '@../file', '@"../file"',
         '@foo/bar', '@foo\\bar', '@foo.jpg', '@a.left.0', '@a.-2', '@a.2.5', '@a.right.1xx',
