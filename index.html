@@ -72,6 +72,7 @@
         /* Keep the source in the editable text, including the native selection. */
         .md-syntax {
             font-family: ui-monospace, monospace;
+            text-justify: none;
             opacity: 0;
             font-size: 0;
             line-height: 0;
@@ -106,6 +107,7 @@
         .line-justify .xsf-mode,
         .line-justify .xsf-mode-start { text-justify: none; }
         .line-justify .xsf-run { white-space: inherit; }
+        [data-wrap-gap] { position: relative; }
         .md-track-content { display: inline-block; white-space: pre; transform-origin: left center; }
         .md-track-content.is-justified {
             text-align: justify;
@@ -125,7 +127,10 @@
         .md-strike { text-decoration: line-through; }
 
         /* Local plates. The outside edge of the frame occupies N lines. */
-        .has-images { display: flow-root; }
+        .has-images {
+            display: flow-root;
+            --image-gap: min(20px, 4%);
+        }
         .md-image { text-justify: none; }
         .md-image-draft,
         .md-image:not(.is-ready) .md-image-source,
@@ -183,16 +188,16 @@
         }
         .md-image.is-ready:not(:has(.is-editing))[data-side="left"] {
             float: left;
-            margin-right: clamp(0px, 100% - var(--plate-width), 0.42em);
+            margin-right: clamp(0px, 100% - var(--plate-width), var(--image-gap));
         }
         .md-image.is-ready:not(:has(.is-editing))[data-side="right"] {
             float: right;
-            margin-left: clamp(0px, 100% - var(--plate-width), 0.42em);
+            margin-left: clamp(0px, 100% - var(--plate-width), var(--image-gap));
         }
         /* Reserve the vertical space, but let text use the full lines above the frame. */
         .md-image.is-ready.is-offset:not(:has(.is-editing)) {
             margin-top: var(--offset);
-            shape-outside: inset(var(--offset) 0 0) margin-box;
+            shape-outside: inset(calc(var(--offset) + 2px) 0 2px) margin-box;
         }
         .md-image.is-ready.is-offset:not(:has(.is-editing))[data-side="center"] {
             float: left;
@@ -201,21 +206,26 @@
 
         /* Reserve space at the paragraph origin without moving the editable source. */
         .has-images.wrap-image { position: relative; }
-        #editor > .wrap-start { text-align: start; }
+        #editor > .wrap-manual { text-align: start; }
         #editor > .wrap-image { min-height: max(1.5em, var(--wrap-end)); }
         .wrap-image::before {
             content: "";
             float: var(--wrap-side, left);
             width: var(--wrap-width, 0px);
             height: var(--wrap-end);
-            shape-outside: inset(var(--wrap-start) 0 0);
+            /* Fractional line boxes must not touch the previous or next row. */
+            shape-outside: var(--wrap-shape, inset(calc(var(--wrap-start) + 2px) 0 2px));
         }
         #editor .wrap-image .md-image.is-ready:not(:has(.is-editing)) {
             position: absolute;
-            top: var(--offset, 0px);
+            top: var(--wrap-start, 0px);
             left: var(--wrap-left, 0px);
             max-width: var(--wrap-column);
             margin: 0;
+        }
+        #editor .wrap-many .md-image.is-ready:not(:has(.is-editing)) {
+            top: var(--plate-top);
+            left: var(--plate-left);
         }
 
         /* Scrollbar */
@@ -229,15 +239,15 @@
     <input type="file" id="fallbackFileInput" accept=".md,.txt,.markdown,image/*" multiple hidden>
     <input type="file" id="fallbackImages" accept="image/*" multiple hidden>
 
-    <script src="xsf-syllables.js?v=7"></script>
-    <script src="document-images.js?v=5"></script>
+    <script src="xsf-syllables.js?v=8"></script>
+    <script src="paragraph-layout.js?v=1"></script>
+    <script src="document-images.js?v=7"></script>
     <script src="edit-history.js?v=1"></script>
     <script>
         const editor = document.getElementById('editor');
         const fallbackFileInput = document.getElementById('fallbackFileInput');
         const STORAGE_KEY = 'simple_editor_content';
         const widthDependentBlocks = '.line-fit, .line-justify';
-        const layoutBlocks = widthDependentBlocks + ', .has-images';
         let saveTimeout;
         let fileHandle = null;
         const images = DocumentImages.create(editor, chooseImageFolder);
@@ -366,28 +376,21 @@
 
         let shownSyntax = [];
 
-        function updateSyntaxVisibility(typing = false) {
+        function updateSyntaxVisibility() {
             const sel = window.getSelection();
             let next = [];
             if (sel?.rangeCount && !sel.isCollapsed) {
                 const range = sel.getRangeAt(0);
                 next = [...editor.querySelectorAll('.md-image-source')].filter(source =>
-                    range.intersectsNode(source.firstChild || source));
+                    range.intersectsNode(source.closest('.has-images')));
             } else if (document.activeElement === editor && sel?.isCollapsed && editor.contains(sel.focusNode)) {
                 const block = getActiveBlock();
                 const node = sel.focusNode.nodeType === Node.TEXT_NODE ? sel.focusNode.parentElement : sel.focusNode;
                 const inline = node.closest('.md-inline');
-                const dot = node.closest('.md-image-dot');
-                const image = dot ? dot.previousElementSibling?.querySelector('.md-image-source') :
-                    node.closest('.md-image-source');
                 const prefix = block?.firstElementChild;
                 const prefixOffset = prefix?.classList.contains('md-prefix') ? saveCaretPos(block) : null;
                 if (prefixOffset !== null && prefixOffset <= prefix.textContent.length) {
                     next = [prefix];
-                } else if (image) {
-                    const offset = dot ? image.textContent.length : saveCaretPos(image);
-                    if (offset > 0 && (offset < image.textContent.length || typing === true ||
-                        shownSyntax.includes(image))) next = [image];
                 } else if (inline) {
                     const offset = saveCaretPos(inline);
                     const key = inline.dataset.angleInline;
@@ -399,23 +402,25 @@
                             .filter(marker => marker.closest('.md-inline') === fragment));
                     }
                 }
+                if (block) next.push(...block.querySelectorAll('.md-image-source'));
             }
             const relayout = new Set();
             for (const marker of shownSyntax) {
                 if (next.includes(marker)) continue;
                 marker.classList.remove('is-editing');
-                relayout.add(marker.closest(layoutBlocks));
+                relayout.add(marker.closest('#editor > div'));
             }
             for (const marker of next) {
                 if (shownSyntax.includes(marker)) continue;
                 marker.classList.add('is-editing');
-                relayout.add(marker.closest(layoutBlocks));
+                relayout.add(marker.closest('#editor > div'));
             }
             shownSyntax = next;
             for (const block of relayout) if (block?.isConnected) layoutBlock(block);
         }
 
         document.addEventListener('selectionchange', updateSyntaxVisibility);
+        editor.addEventListener('focus', updateSyntaxVisibility);
         editor.addEventListener('blur', updateSyntaxVisibility);
 
         // ---- HTML escape ----
@@ -518,6 +523,7 @@
         function justifyLine(block) {
             const content = block.querySelector(':scope > .md-track-content');
             if (!content) return;
+            clearGaps(content);
             content.classList.remove('is-justified');
             content.style.width = '';
             content.style.textJustify = '';
@@ -525,7 +531,8 @@
             content.style.letterSpacing = '';
             content.style.transform = '';
 
-            const last = [...content.querySelectorAll('.xsf-syllable')].at(-1);
+            const units = [...content.querySelectorAll('.xsf-syllable')];
+            const last = units.at(-1);
             if (!last || document.fonts.status === 'loading') return;
             const style = getComputedStyle(block);
             const left = content.getBoundingClientRect().left;
@@ -546,6 +553,12 @@
             const target = right - suffixWidth;
             const natural = text.getBoundingClientRect().right;
             const hasWordGaps = spacingUnits(content, text, natural, 'wordSpacing') > 0;
+            // Inter-character justification counts the components of a
+            // ligature, but Blink cannot expand those internal boundaries.
+            if (!hasWordGaps && natural < target && justifySyllables(layoutUnits(content), target - natural)) {
+                content.style.width = available + 'px';
+                return;
+            }
             const method = hasWordGaps ? 'inter-word' : 'inter-character';
             if (natural <= target + 0.05 && CSS.supports('text-justify', method)) {
                 content.style.width = `${available}px`;
@@ -586,16 +599,16 @@
         }
 
         function layoutBlock(block) {
-            if (block.classList.contains('has-images')) images.layout(block);
-            else if (block.classList.contains('line-fit')) fitBlock(block);
+            if (block.classList.contains('line-fit')) fitBlock(block);
             else if (block.classList.contains('line-justify')) justifyLine(block);
+            else layoutParagraph(block);
         }
 
         function layoutMarkedBlocks() {
-            editor.querySelectorAll(layoutBlocks).forEach(layoutBlock);
+            editor.querySelectorAll(':scope > div').forEach(layoutBlock);
         }
 
-        function decorateBlock(block, typing = false) {
+        function decorateBlock(block) {
             if (!block || block === editor) return;
             const text = block.textContent;
             const caret = saveCaretPos(block);
@@ -618,9 +631,13 @@
                 block.classList.remove('line-fit', 'line-justify');
             }
             if (!block.classList.contains('line-fit')) window.XSFSyllables?.decorate(block);
+            if (caret !== null && document.activeElement === editor) {
+                for (const source of block.querySelectorAll('.md-image-source'))
+                    source.classList.add('is-editing');
+            }
             layoutBlock(block);
             restoreCaretPos(block, caret);
-            updateSyntaxVisibility(typing);
+            updateSyntaxVisibility();
         }
 
         let layoutWidth;
@@ -898,7 +915,7 @@
             renderLines(parseLines(text));
             const last = editor.lastElementChild;
             restoreCaretPos(last, last.textContent.length);
-            updateSyntaxVisibility(true);
+            updateSyntaxVisibility();
             edits.finish();
             queueSave();
         }
@@ -967,7 +984,7 @@
                 if (block.previousElementSibling) decorateBlock(block.previousElementSibling);
                 decorateBlock(block);
             } else if (block) {
-                decorateBlock(block, true);
+                decorateBlock(block);
             }
 
             updatePlaceholder();

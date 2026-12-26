@@ -230,6 +230,8 @@ def check_edits(browser):
     assert run('return getSelection().anchorOffset > getSelection().focusOffset')
     assert run(selected)
     run('restoreCaretPos(editor.firstChild, 0)')
+    assert run(selected)
+    run('editor.blur()')
     wait.until(lambda _: not run(selected))
     assert run('return !!editor.querySelector(".wrap-image")')
     wait.until(lambda _: run('return localStorage.getItem(STORAGE_KEY)') == PASSAGE)
@@ -380,6 +382,7 @@ def check(url, out):
         browser.find_element(By.CSS_SELECTOR, '.md-image-source').click()
         ready = 'return editor.querySelectorAll(".md-image.is-ready").length === 7'
         wait.until(lambda _: run(ready))
+        run('editor.blur()')
         assert run('return !editor.querySelector(".md-image-source.is-editing")')
         check_jpeg(browser, out)
         browser.refresh()
@@ -467,7 +470,18 @@ def check(url, out):
             run("loadIntoEditor(arguments[0]); editor.focus(); restoreCaretPos(editor.firstChild,arguments[0].length)", token)
             edit.send_keys(' ka')
             assert run('return getMarkdown()') == token + ' ka', run('return editor.innerHTML')
-            assert run('return !!editor.querySelector(".md-image.is-ready:not(:has(.is-editing))") && !!editor.querySelector(".xsf-syllable")')
+            assert run('return !!editor.querySelector(".md-image-source.is-editing") && !!editor.querySelector(".xsf-syllable")')
+            edit.send_keys(Keys.ENTER, 'na')
+            wait.until(lambda _: run('return !!editor.querySelector(".md-image.is-ready:not(:has(.is-editing))")'))
+        run(r'''
+            loadIntoEditor('@lluna.1.1 ka @mar.2.1\n\nka @lluna.1.1');
+            editor.focus();restoreCaretPos(editor.firstChild,12);
+        ''')
+        wait.until(lambda _: run('return editor.querySelectorAll(".md-image-source.is-editing").length') == 2)
+        assert run('return !editor.firstChild.matches(".wrap-image") && editor.lastChild.matches(".wrap-image")')
+        run('restoreCaretPos(editor.lastChild,1)')
+        wait.until(lambda _: run('return editor.querySelectorAll(".md-image-source.is-editing").length') == 1)
+        assert run('return !editor.firstChild.querySelector(".is-editing") && !editor.lastChild.matches(".wrap-image")')
         run(r'''
             loadIntoEditor(''); editor.focus(); restoreCaretPos(editor.firstChild,0);
             const data = new DataTransfer();
@@ -476,6 +490,7 @@ def check(url, out):
         ''')
         assert run('return editor.querySelectorAll(".md-image.is-ready").length') == 2, run('return editor.innerHTML')
         assert run('return getActiveBlock() === editor.lastChild && saveCaretPos(getActiveBlock())===2')
+        run('editor.blur()')
         for text, count in [
                 ('@missing', 0), ('ka @mar.1.1 na @lluna.2.2 ka', 2),
                 ('  @mar   ', 1), ('@mar.1.3  na', 1), ('@mar.2.1\nka', 1),

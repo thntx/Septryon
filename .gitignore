@@ -1,6 +1,7 @@
 # Fitxers de dades locals
 notes.md
 *.tmp
+__pycache__/
 
 # Entorn de Node (si s'utilitzava anteriorment)
 node_modules/

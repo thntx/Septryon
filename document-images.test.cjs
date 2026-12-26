@@ -13,6 +13,11 @@ test('references keep punctuation and source positions, with independent default
     assert.ok(refs.every(ref => ref.offset === 0));
 });
 
+test('only the final option can count backwards, including negative zero', () => {
+    const refs = [...references('@a.2.4.0 @a.2.4.-0 @a.2.4.-1 @a.0.0.-12')];
+    assert.deepEqual(refs.map(ref => ref.offset), [0, -0, -1, -12]);
+});
+
 test('optional offset follows the height and counts whole lines', () => {
     const text = '@mar.1.3.2, @"la nit.01".2.1.0 @cel.0.2.10. @a.2.5';
     const refs = [...references(text)];
@@ -54,7 +59,7 @@ test('draft tokens remain intact for Latin rendering, but cannot load files', ()
 test('ignore mail, escapes, paths, extensions and invalid sizes, without matching a prefix', () => {
     for (const literal of ['a@b.cat', 'a+test@nom', '\\@escapada', '@../file', '@"../file"',
         '@foo/bar', '@foo\\bar', '@foo.jpg', '@a.left.0', '@a.-2', '@a.2.-1', '@a.2.1xx',
-        '@a.0.2.1.5', '@a.2.9999999999999999999', '@a.0.2.x', '@a.2.3.-1',
+        '@a.0.2.1.5', '@a.2.9999999999999999999', '@a.0.2.x', '@a.2.3.--1',
         '@a.9999999999999999999', '@x.middle.3', '@@nom']) {
         assert.deepEqual([...references(literal)], [], literal);
     }

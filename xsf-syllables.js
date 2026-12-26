@@ -206,7 +206,11 @@
                             run.append(reset);
                             if (angles) units.push(reset);
                         } else if (chunk) {
-                            const whitespace = document.createTextNode(chunk);
+                            // A space beside a displaced syllable must carry
+                            // its caret with it, even on the far side of a frame.
+                            const whitespace = document.createElement('span');
+                            whitespace.className = 'xsf-space';
+                            whitespace.textContent = chunk;
                             run.append(whitespace);
                             if (angles) units.push(whitespace);
                         }

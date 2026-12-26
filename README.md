@@ -48,7 +48,7 @@ not a stock PNG. See the [Chromium license](icons/LICENSE.chromium).
   fill the space between the margins. Revealed syntax markers share that space
   while editing.
 - `\ Text` justifies the entire fragment on one line at the current font size.
-  It adjusts word spacing or, when there are no word spaces, letter spacing
+  It adjusts word spacing or, when there are no word spaces, syllable spacing
   while keeping ligatures together. If tighter spacing cannot make the line
   fit, the editor compresses it horizontally while preserving the text height.
 
@@ -84,16 +84,20 @@ center (0), three lines and no offset. Position is numeric only: 0 centers,
 - `@mar.2.3.2` places a three-line frame on the right, two lines below
   the start of the paragraph. Text can fill those lines at full width. On a
   line of its own, the extra lines stay blank.
+- `@mar.2.4.-0` aligns the bottom of a four-line frame with the last line.
+  `@mar.2.4.-1` leaves one line of text below the frame, `-2` leaves two, etc.
+  A plain `0` still means the top. End offsets use the wrapped text and
+  stop at the start of the paragraph if it is too short.
 - `@"cel de nit".2.3` supports spaces or dots in a filename. Code spans
   and escaped references such as `\@mar` stay literal.
 
 The page is black, with white text and frames. The photo meets all four
 edges of the frame, with 4-6 px vertical strokes
 and 2 px horizontal rules. The frame scales down to fit the column without
-cropping or stretching the image. References
-stay in Latin type from the first `@` until you finish typing the options and
-leave the reference. Clicking an image or selecting its reference reveals
-the source instead of the picture. Only the original reference
+cropping or stretching the image. The gutter between text and frame is
+4% of the text column, capped at 20 CSS pixels. Entering a paragraph or
+selecting across it shows all its references in Latin type without reserving
+image space. Frames return when you leave the paragraph. Only the original reference
 is saved; files stay on the device. Missing references remain visible and
 clickable. The editor checks the linked folder again for unresolved images
 after typing and on return to the tab. Names are case-insensitive; when a
@@ -134,10 +138,11 @@ keep their original source; update the brace controls in those documents as need
 The rendered groups are ordinary inline spans with non-wrapping contents. CSS
 allows wrapping between them while keeping shaping continuous across element
 boundaries. This preserves kerning and persistent font modes, unlike `<wbr>` in
-the tested browser. There is no text mutation or width-dependent reformatting.
-Double spaces retain the font's zero-width reset instead of stretching under
-justification. Where per-span justification is unavailable, paragraphs with
-resets use start alignment.
+the tested browser. `paragraph-layout.js` measures each line after shaping.
+It preserves native justification where it fills the column and distributes
+any remaining space between complete syllables. Each side of a centered
+frame is justified independently. The final line stays natural unless explicitly
+justified. Double spaces retain the font's zero-width reset.
 
 Automatic wrapping keeps `<` with the following syllable and `>` with the
 preceding one, including across double-space resets and inline Markdown.
@@ -150,7 +155,9 @@ References: [IEC syllabification](https://giec.iec.cat/textgramatica/codi/2.2),
 Run the dependency-free unit tests with `node --test`. Run
 `python tools/check_images.py` with Selenium, Chrome and Pillow to check local image
 rendering, file linking, editing and persistence in a temporary browser
-profile. Add `--published` for Pages or `--out PATH` for screenshots.
+profile. Run `python tools/check_margins.py` for line edges, visible ink,
+offsets from both ends, caret hit testing and font shaping across reflows.
+Add `--published` for Pages or `--out PATH` for screenshots.
 The parent XSF workspace also keeps `vectors/check_typer_syllables.py` (real
 HarfBuzz cluster checks) and `vectors/check_typer_wrapping.py` (browser layout,
 font modes, editing, IME, selection, formatting, autosave and mobile checks).

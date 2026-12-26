@@ -13,7 +13,7 @@
     function* references(text, includeDrafts = false) {
         // Keep the entire token in Latin while a quote or option is incomplete.
         const token = /(?<![\p{L}\p{M}\p{N}_@\\])@(?:"[^"\r\n]*"?|[\p{L}\p{M}\p{N}_-]*)(?:\.[\p{L}\p{M}\p{N}_-]+)*(?![\p{L}\p{M}\p{N}_\/\\@-]|\.[\p{L}\p{M}\p{N}_-])/gu;
-        const complete = /^@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.([012])(?:\.(0|[1-9]\d*)(?:\.(\d+))?)?)?$/u;
+        const complete = /^@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.([012])(?:\.(0|[1-9]\d*)(?:\.(-?\d+))?)?)?$/u;
         // A trailing Markdown break is not a path component.
         const line = text.replace(/\\(?=[ \t]*$)/u, '');
         for (const match of line.matchAll(token)) {
@@ -144,7 +144,7 @@
             else record.ready.then(() => {
                 show(marker, record);
                 const block = marker.closest('.has-images');
-                if (block?.isConnected) layout(block);
+                if (block?.isConnected) layoutParagraph(block);
             });
         }
 
@@ -161,7 +161,7 @@
                 marker.style.removeProperty('--photo');
                 bind(marker);
             }
-            editor.querySelectorAll('.has-images').forEach(layout);
+            editor.querySelectorAll('.has-images').forEach(layoutParagraph);
         }
 
         function decorate(block) {
@@ -193,7 +193,9 @@
                     marker.dataset.side = ref.side;
                     if (ref.lines === 0) marker.classList.add('is-full-width');
                     else marker.style.setProperty('--lines', ref.lines);
-                    if (ref.offset) {
+                    if (ref.offset < 0 || Object.is(ref.offset, -0)) {
+                        marker.dataset.fromEnd = -ref.offset;
+                    } else if (ref.offset) {
                         marker.classList.add('is-offset');
                         marker.style.setProperty('--offset', ref.offset + 'lh');
                     }
@@ -250,84 +252,6 @@
             return space;
         }
 
-        function clearGaps(block) {
-            for (const unit of block.querySelectorAll('[data-wrap-gap]')) {
-                unit.style.removeProperty('margin-inline-start');
-                delete unit.dataset.wrapGap;
-            }
-        }
-
-        // CSS has no center float. Move the first whole syllable that would
-        // cross the frame to its right, then let the browser wrap the rest.
-        function wrapCenter(block, frame, gap, right) {
-            const units = block.querySelectorAll('.xsf-angle, .xsf-syllable:not(.xsf-angle *)');
-            const leftEdge = frame.left - gap, rightEdge = frame.right + gap;
-            const beside = r => (r.top+r.bottom)/2 >= frame.top && (r.top+r.bottom)/2 < frame.bottom;
-            const overlaps = r => r.right > leftEdge + 0.1 && r.left < rightEdge - 0.1;
-            for (const unit of units) {
-                let r = unit.getBoundingClientRect();
-                if (r.top >= frame.bottom) break;
-                if (!beside(r) || !overlaps(r)) continue;
-                if (r.width > right - rightEdge) return false;
-                unit.dataset.wrapGap = '';
-                let space = 0;
-                for (let pass = 0; pass < 3 && r.left < rightEdge - 0.1; pass++) {
-                    space += rightEdge - r.left;
-                    unit.style.marginInlineStart = space + 'px';
-                    r = unit.getBoundingClientRect();
-                }
-            }
-            // Justification can change earlier spaces on a line after a wrap.
-            for (const unit of units) {
-                const r = unit.getBoundingClientRect();
-                if (r.top >= frame.bottom) break;
-                if (beside(r) && (r.right > right + 0.1 ||
-                    (r.right > frame.left - gap/2 && r.left < frame.right + gap/2))) return false;
-            }
-            return true;
-        }
-
-        function layout(block) {
-            clearGaps(block);
-            block.classList.remove('wrap-image', 'wrap-start');
-            const markers = block.querySelectorAll(selector);
-            if (markers.length !== 1 || !block.querySelector('.xsf-syllable')) return;
-            const marker = markers[0];
-            if (!marker.matches('.is-ready:not(:has(.is-editing))')) return;
-            const bounds = block.getBoundingClientRect();
-            const style = getComputedStyle(block);
-            const padding = parseFloat(style.paddingLeft);
-            const width = bounds.width - padding - parseFloat(style.paddingRight)
-                - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
-            const gap = Math.min(20, width * .04);
-            const side = marker.dataset.side;
-            const set = (key, n) => block.style.setProperty('--wrap-' + key, n + 'px');
-            set('column', width);
-            set('width', 0);
-            block.classList.add('wrap-image');
-            const rect = marker.getBoundingClientRect();
-            const room = width - rect.width;
-            const start = rect.top - bounds.top;
-            set('left', padding + (side === 'center' ? room/2 : side === 'right' ? room : 0));
-            set('start', start);
-            set('end', start + rect.height);
-            block.style.setProperty('--wrap-side', side === 'right' ? 'right' : 'left');
-            if (side !== 'center') {
-                set('width', Math.min(width, rect.width + gap));
-                return;
-            }
-            const frame = marker.getBoundingClientRect();
-            if (room/2 > gap) {
-                if (wrapCenter(block, frame, gap, frame.right + room/2)) return;
-                clearGaps(block);
-                block.classList.add('wrap-start');
-                if (wrapCenter(block, frame, gap, frame.right + room/2)) return;
-                clearGaps(block);
-                block.classList.remove('wrap-start');
-            }
-            set('width', width);
-        }
-
         editor.addEventListener('click', event => {
             const marker = event.target.closest(selector);
             if (!marker || !window.getSelection().isCollapsed) return;
@@ -341,7 +265,7 @@
             }
         });
 
-        return { decorate, setIndex, layout };
+        return { decorate, setIndex };
     }
 
     return { references, imageIndex, containsDocument, create };
