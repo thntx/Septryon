@@ -48,7 +48,7 @@ test('Unicode names and quoted names are literal', () => {
     assert.deepEqual([...references(text)].map(ref => ref.name), ['S\u00e8ptry\u00f3n-2_A', 'la nit.01']);
 });
 
-test('draft tokens remain intact for Latin rendering, but cannot load files', () => {
+test('draft tokens remain intact for editing, but cannot load files', () => {
     for (const token of ['@', '@"cel de', '@mar.3', '@mar.left.0', '@mar.right', '@mar.center.2']) {
         assert.deepEqual([...references(token)], []);
         assert.deepEqual([...references(token, true)], [{source: token, index: 0}]);

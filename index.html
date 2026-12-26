@@ -22,6 +22,11 @@
             src: url('fonts/XSF-Didona-Regular.woff2?v=2.006') format('woff2');
             font-display: swap;
         }
+        @font-face {
+            font-family: 'XSF Didona Arguments';
+            src: url('fonts/XSF-Didona-Arguments.woff2?v=1') format('woff2');
+            font-display: swap;
+        }
         :root { --bg: #000000; --text: #ffffff; }
 
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -136,10 +141,17 @@
         .md-image:not(.is-ready) .md-image-source,
         .md-image-source.is-editing {
             font: normal 0.54em/1.3 Georgia, 'Times New Roman', serif;
+            vertical-align: .35em;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
             opacity: 1;
         }
+        .md-image-name, .md-image-number {
+            font: normal calc(1em / .54)/1 'XSF Didona Arguments', Georgia, serif;
+            vertical-align: calc(-.35em * .54);
+            margin-inline: .04em;
+        }
+        .md-image-number { font-feature-settings: "ss01" 1; }
         .md-image:not(.is-ready) .md-image-source {
             cursor: pointer;
             text-decoration: underline dotted #777;
@@ -241,7 +253,7 @@
 
     <script src="xsf-syllables.js?v=8"></script>
     <script src="paragraph-layout.js?v=1"></script>
-    <script src="document-images.js?v=7"></script>
+    <script src="document-images.js?v=8"></script>
     <script src="edit-history.js?v=1"></script>
     <script>
         const editor = document.getElementById('editor');
@@ -748,6 +760,7 @@
         // leave the editor hidden, and the fallback should never flash first.
         Promise.allSettled([
             document.fonts.load('48px "XSF Didona"'),
+            document.fonts.load('48px "XSF Didona Arguments"'),
             restoreDocument()
         ]).then(() => editor.classList.add('is-typeset'));
 

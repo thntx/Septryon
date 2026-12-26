@@ -171,6 +171,50 @@ def check_paragraph(browser, width, out):
     run('loadIntoEditor(arguments[0])', DOCUMENT)
 
 
+def check_arguments(browser, out):
+    run = browser.execute_script
+    ready = 'return document.fonts.check(\'48px "XSF Didona Arguments"\')'
+    assert run(ready)
+    sample = '@xkr\u00f3m.2.4.-1'
+    for source, name, digits in [
+            (sample, 'xkr\u00f3m', ['2','4','1']),
+            ('@mar.0.0.-0', 'mar', ['0','0','0']),
+            ('@"Cel Blau.01".2.12.-3', 'Cel Blau.01', ['2','12','3']),
+            ('@foto2.1.4.-', 'foto2', ['1','4']),
+            ('@mar.2.4.-2\\', 'mar', ['2','4','2'])]:
+        state = run('''
+            const source = arguments[0];
+            loadIntoEditor(source);
+            editor.focus();
+            restoreCaretPos(editor.firstChild, source.length);
+            updateSyntaxVisibility();
+            const name = editor.querySelector('.md-image-name');
+            const numbers = [...editor.querySelectorAll('.md-image-number')];
+            const style = el => getComputedStyle(el);
+            return [getMarkdown(), name.textContent, numbers.map(e=>e.textContent),
+                [name,...numbers].every(e=>style(e).fontFamily.includes('Didona Arguments') &&
+                    e.getBoundingClientRect().width>0),
+                !style(name).fontFeatureSettings.includes('ss01') &&
+                    numbers.every(e=>style(e).fontFeatureSettings.includes('ss01')),
+                saveCaretPos(editor.firstChild)];
+        ''', source)
+        assert state == [source, name, digits, True, True, len(source)], state
+        if source == sample and out:
+            browser.find_element(By.CSS_SELECTOR, '#editor > div').screenshot(str(out / 'images-arguments.png'))
+    # Inspect rendered advances, not just CSS declarations. In XSF the
+    # decimal zero must show the small s+i, not keyboard key 0 (= ten).
+    widths = run('''
+        return Array.from('0123456789', digit=>{
+            loadIntoEditor('@a.0.'+digit);
+            const el=editor.querySelectorAll('.md-image-number')[1];
+            return Math.round(1000*el.getBoundingClientRect().width/parseFloat(getComputedStyle(el).fontSize));
+        });
+    ''')
+    assert widths == [289,254,239,271,289,254,239,271,302,254], widths
+    run('editor.blur()')
+    print('Filename minimes, all ten small numerals and literal Markdown OK', flush=True)
+
+
 def check_edits(browser):
     run = browser.execute_script
     wait = WebDriverWait(browser, 4)
@@ -216,8 +260,8 @@ def check_edits(browser):
     expect(pasted)
     set_text(PASSAGE)
     run('''
-        const s=editor.querySelector('.md-image-source').firstChild;
-        getSelection().setBaseAndExtent(s,s.length,s,0);
+        const s=editor.querySelector('.md-image-source');
+        getSelection().setBaseAndExtent(s,s.childNodes.length,s,0);
     ''')
     selected = 'return !!editor.querySelector(".md-image-source.is-editing")'
     wait.until(lambda _: run(selected))
@@ -227,7 +271,7 @@ def check_edits(browser):
     undo()
     expect(PASSAGE)
     assert run('return getSelection().toString()') == '@xkr\u00f3m.0.2.0'
-    assert run('return getSelection().anchorOffset > getSelection().focusOffset')
+    assert run('return getSelection().direction === "backward"')
     assert run(selected)
     run('restoreCaretPos(editor.firstChild, 0)')
     assert run(selected)
@@ -434,6 +478,7 @@ def check(url, out):
 
         check_frame_edges(browser, out)
         browser.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {})
+        check_arguments(browser, out)
         check_edits(browser)
         run('loadIntoEditor(arguments[0])', DOCUMENT)
         browser.find_elements(By.CSS_SELECTOR, '.md-image')[1].click()
@@ -445,7 +490,7 @@ def check(url, out):
         assert run('return getMarkdown()') == DOCUMENT
         run("loadIntoEditor(''); editor.focus(); restoreCaretPos(editor.firstChild,0)")
         typed = ''
-        for ch in '@mar.2.2.1':
+        for ch in '@mar.2.2.-1':
             edit.send_keys(ch)
             typed += ch
             assert run('return getMarkdown()') == typed
@@ -455,12 +500,12 @@ def check(url, out):
                     getComputedStyle(n).fontFamily.includes("Georgia") && n.getBoundingClientRect().width > 0);
             '''), run('return editor.innerHTML')
         edit.send_keys(Keys.ENTER, 'ka')
-        assert run('return getMarkdown()') == '@mar.2.2.1\n\nka', run('return editor.innerHTML')
+        assert run('return getMarkdown()') == '@mar.2.2.-1\n\nka', run('return editor.innerHTML')
         wait.until(lambda _: run('return !!editor.querySelector(".md-image.is-ready")'))
         assert browser.execute_async_script('''
             const done=arguments[0];
             saveContent().then(()=>fileHandle.getFile()).then(file=>file.text()).then(done);
-        ''') == '@mar.2.2.1\n\nka'
+        ''') == '@mar.2.2.-1\n\nka'
         for side in ('1', '0', '2'):
             token = '@mar.' + side + '.2'
             run("loadIntoEditor(arguments[0]); editor.focus(); restoreCaretPos(editor.firstChild,arguments[0].length)", token)
@@ -512,7 +557,7 @@ def check(url, out):
         assert run('return getComputedStyle(editor).animationName') == 'none'
         errors = [log for log in browser.get_log('browser') if log['level'] == 'SEVERE']
         assert not errors, errors
-        print('Frames, Latin references, editing, autosave, reload, fade and font fallback OK')
+        print('Frames, argument styles, editing, autosave, reload, fade and font fallback OK')
 
 
 class Handler(SimpleHTTPRequestHandler):

@@ -11,7 +11,7 @@
 
     // Reserve dots for options. Quotes allow spaces and dots in the basename.
     function* references(text, includeDrafts = false) {
-        // Keep the entire token in Latin while a quote or option is incomplete.
+        // Keep the entire token editable while a quote or option is incomplete.
         const token = /(?<![\p{L}\p{M}\p{N}_@\\])@(?:"[^"\r\n]*"?|[\p{L}\p{M}\p{N}_-]*)(?:\.[\p{L}\p{M}\p{N}_-]+)*(?![\p{L}\p{M}\p{N}_\/\\@-]|\.[\p{L}\p{M}\p{N}_-])/gu;
         const complete = /^@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.([012])(?:\.(0|[1-9]\d*)(?:\.(-?\d+))?)?)?$/u;
         // A trailing Markdown break is not a path component.
@@ -28,6 +28,33 @@
             }
             yield { source, index: match.index, name, side: positions[position], lines, offset };
         }
+    }
+
+    // Keep the actual filename, signs and decimal digits in the editable
+    // text. Only the numeric options use the small numeral alternates.
+    function renderReference(syntax, source) {
+        function argument(value, kind) {
+            if (!value) return;
+            const span = document.createElement('span');
+            span.className = 'md-image-' + kind;
+            span.textContent = value;
+            syntax.append(span);
+        }
+        const quoted = source.startsWith('@"');
+        const from = quoted ? 2 : 1;
+        const end = source.indexOf(quoted ? '"' : '.', from);
+        syntax.append(source.slice(0, from));
+        argument(source.slice(from, end < 0 ? undefined : end), 'name');
+        if (end < 0) return;
+        const tail = source.slice(end);
+        let pos = 0;
+        for (const match of tail.matchAll(/\.-?(\d+)(?=\.|$)/g)) {
+            const until = match.index + match[0].length;
+            syntax.append(tail.slice(pos, until - match[1].length));
+            argument(match[1], 'number');
+            pos = until;
+        }
+        if (pos < tail.length) syntax.append(tail.slice(pos));
     }
 
     async function imageIndex(entries) {
@@ -181,7 +208,7 @@
                     fragment.append(text.slice(from, start));
                     from = end;
                     const syntax = document.createElement('span');
-                    syntax.textContent = ref.source;
+                    renderReference(syntax, ref.source);
                     if (!ref.name) {
                         syntax.className = 'md-syntax md-image-draft';
                         fragment.append(syntax);
@@ -203,7 +230,7 @@
                     marker.append(syntax);
                     fragment.append(marker);
                     if (/^\\[ \t]*$/.test(text.slice(end))) {
-                        syntax.textContent += '\\';
+                        syntax.append('\\');
                         from++;
                     }
                     // A final period may be punctuation or the start of the next option.

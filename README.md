@@ -97,13 +97,22 @@ edges of the frame, with 4-6 px vertical strokes
 and 2 px horizontal rules. The frame scales down to fit the column without
 cropping or stretching the image. The gutter between text and frame is
 4% of the text column, capped at 20 CSS pixels. Entering a paragraph or
-selecting across it shows all its references in Latin type without reserving
-image space. Frames return when you leave the paragraph. Only the original reference
+selecting across it shows all its references without reserving image space.
+Filenames use Didona minimes. Each decimal option digit uses a small XSF
+numeral, including zero. The same digit inside a filename stays a minime.
+The @, dots and minus signs remain literal. Frames return when you leave
+the paragraph. Only the original reference
 is saved; files stay on the device. Missing references remain visible and
 clickable. The editor checks the linked folder again for unresolved images
 after typing and on return to the tab. Names are case-insensitive; when a
 basename occurs more than once, the lookup order is PNG, WebP, JPG, JPEG,
 JFIF, JPE, AVIF, GIF, SVG, BMP. Subfolders are not searched.
+
+The bundled `fonts/XSF-Didona-Arguments.woff2` is separate from the main
+font. In the parent XSF workspace run `python tools/build_image_arguments.py`
+from this repository to rebuild it from Didona and the small numeral paths
+in `../vectors`. The `ss01` feature switches digits to those outlines without
+adding control characters to the Markdown.
 
 ### Heading navigation
 
