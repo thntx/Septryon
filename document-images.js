@@ -12,17 +12,18 @@
     function* references(text, includeDrafts = false) {
         // Keep the entire token in Latin while a quote or option is incomplete.
         const token = /(?<![\p{L}\p{M}\p{N}_@\\])@(?:"[^"\r\n]*"?|[\p{L}\p{M}\p{N}_-]*)(?:\.[\p{L}\p{M}\p{N}_-]+)*(?![\p{L}\p{M}\p{N}_\/\\@-]|\.[\p{L}\p{M}\p{N}_-])/gu;
-        const complete = /^@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.(left|right|center))?(?:\.([1-9]\d*))?$/u;
+        const complete = /^@(?:"([^"\/\\:\r\n]+)"|([\p{L}\p{M}\p{N}_-]+))(?:\.(left|right|center))?(?:\.([1-9]\d*)(?:\.(\d+))?)?$/u;
         for (const match of text.matchAll(token)) {
             const source = match[0];
-            const [, quoted, plain, side, count] = source.match(complete) || [];
+            const [, quoted, plain, side, count, skip] = source.match(complete) || [];
             const name = quoted ?? plain;
             const lines = Number(count || 3);
-            if (!Number.isSafeInteger(lines) || !name?.trim() || /^\.+$/.test(name)) {
+            const offset = Number(skip || 0);
+            if (!Number.isSafeInteger(lines) || !Number.isSafeInteger(offset) || !name?.trim() || /^\.+$/.test(name)) {
                 if (includeDrafts) yield { source, index: match.index };
                 continue;
             }
-            yield { source, index: match.index, name, side: side || 'center', lines };
+            yield { source, index: match.index, name, side: side || 'center', lines, offset };
         }
     }
 
@@ -144,6 +145,10 @@
                     marker.dataset.name = ref.name;
                     marker.dataset.side = ref.side;
                     marker.style.setProperty('--lines', ref.lines);
+                    if (ref.offset) {
+                        marker.classList.add('is-offset');
+                        marker.style.setProperty('--offset', ref.offset + 'lh');
+                    }
                     syntax.className = 'md-syntax md-image-source';
                     marker.append(syntax);
                     fragment.append(marker);

@@ -67,6 +67,46 @@ const [text, done] = arguments;
 '''
 
 
+def check_offsets(browser, width, out):
+    results = browser.execute_script('''
+        const [text, original] = arguments;
+        function measure(source) {
+            loadIntoEditor(source);
+            const block = editor.firstElementChild, bounds = block.getBoundingClientRect();
+            const frame = block.querySelector('.md-image')?.getBoundingClientRect();
+            const cells = [...block.querySelectorAll('.xsf-syllable')].map(e=>e.getBoundingClientRect());
+            const line = parseFloat(getComputedStyle(block).lineHeight);
+            const first = cells.filter(c=>c.top-bounds.top<2*line).map(c=>Math.round(c.left-bounds.left));
+            const overlap = cells.some(c => frame && c.top < frame.bottom && c.bottom > frame.top &&
+                c.right > frame.left && c.left < frame.right);
+            return {x:frame?.left-bounds.left, y:frame?.top-bounds.top, h:frame?.height,
+                first, overlap, line, height:bounds.height, exact:getMarkdown()===source};
+        }
+        const rows = [], plain = measure(text);
+        for (const side of ['left', 'right', 'center']) {
+            const token = '@lluna.'+side+'.2';
+            for (const [prefix, tail] of [['', ''], ['', ' '+text], ['ka ', ' '+text]]) {
+                const base = measure(prefix+token+tail);
+                const shifted = measure(prefix+token+'.2'+tail);
+                rows.push({side, prefix, standalone:!tail, baseY:base.y, y:shifted.y,
+                    dy:shifted.y-base.y, line:shifted.line, contained:shifted.height>=shifted.y+shifted.h-.1,
+                    same:Math.abs(base.x-shifted.x)<.1 && Math.abs(base.h-shifted.h)<.1,
+                    clear:!shifted.overlap, exact:shifted.exact,
+                    full:!!prefix || !tail || JSON.stringify(plain.first)===JSON.stringify(shifted.first)});
+            }
+        }
+        loadIntoEditor(original);
+        return rows;
+    ''', SAMPLE * 6, DOCUMENT)
+    for row in results:
+        assert abs(row['dy']-row['line']*2) < .1, (width, row)
+        assert all(row[k] for k in ('full', 'contained', 'same', 'clear', 'exact')), (width, row)
+    if out:
+        browser.execute_script('loadIntoEditor(arguments[0])', '@lluna.right.3.2 ' + SAMPLE * 5)
+        browser.save_screenshot(str(out / f'images-offset-{width}.png'))
+        browser.execute_script('loadIntoEditor(arguments[0])', DOCUMENT)
+
+
 def check(url, out):
     options = webdriver.ChromeOptions()
     options.add_argument('--headless=new')
@@ -136,6 +176,7 @@ def check(url, out):
                 elif i != 3:
                     assert abs(box['block']-box['h']) < .1, box
             assert run('return document.documentElement.scrollWidth <= innerWidth')
+            check_offsets(browser, width, out)
 
         browser.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {})
         browser.find_elements(By.CSS_SELECTOR, '.md-image')[1].click()
@@ -147,7 +188,7 @@ def check(url, out):
         assert run('return getMarkdown()') == DOCUMENT
         run("loadIntoEditor(''); editor.focus(); restoreCaretPos(editor.firstChild,0)")
         typed = ''
-        for ch in '@mar.right.2':
+        for ch in '@mar.right.2.1':
             edit.send_keys(ch)
             typed += ch
             assert run('return getMarkdown()') == typed
@@ -157,12 +198,12 @@ def check(url, out):
                     getComputedStyle(n).fontFamily.includes("Georgia") && n.getBoundingClientRect().width > 0);
             '''), run('return editor.innerHTML')
         edit.send_keys(Keys.ENTER, 'ka')
-        assert run('return getMarkdown()') == '@mar.right.2\n\nka', run('return editor.innerHTML')
+        assert run('return getMarkdown()') == '@mar.right.2.1\n\nka', run('return editor.innerHTML')
         wait.until(lambda _: run('return !!editor.querySelector(".md-image.is-ready")'))
         assert browser.execute_async_script('''
             const done=arguments[0];
             saveContent().then(()=>fileHandle.getFile()).then(file=>file.text()).then(done);
-        ''') == '@mar.right.2\n\nka'
+        ''') == '@mar.right.2.1\n\nka'
         for side in ('left', 'center', 'right'):
             token = '@mar.' + side + '.2'
             run("loadIntoEditor(arguments[0]); editor.focus(); restoreCaretPos(editor.firstChild,arguments[0].length)", token)

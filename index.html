@@ -187,6 +187,15 @@
             float: right;
             margin-left: clamp(0px, 100% - var(--plate-width), 0.42em);
         }
+        /* Reserve the vertical space, but let text use the full lines above the frame. */
+        .md-image.is-ready.is-offset:not(:has(.is-editing)) {
+            margin-top: var(--offset);
+            shape-outside: inset(var(--offset) 0 0) margin-box;
+        }
+        .md-image.is-ready.is-offset:not(:has(.is-editing))[data-side="center"] {
+            float: left;
+            margin-inline: max(0px, (100% - var(--plate-width)) / 2);
+        }
 
         /* Scrollbar */
         body::-webkit-scrollbar { width: 6px; }
@@ -200,7 +209,7 @@
     <input type="file" id="fallbackImages" accept="image/*" multiple hidden>
 
     <script src="xsf-syllables.js?v=7"></script>
-    <script src="document-images.js?v=2"></script>
+    <script src="document-images.js?v=3"></script>
     <script>
         const editor = document.getElementById('editor');
         const fallbackFileInput = document.getElementById('fallbackFileInput');

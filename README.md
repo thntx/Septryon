@@ -65,6 +65,10 @@ document or click the reference to select the images separately.
   margin. Text flows alongside it within the paragraph.
 - `@mar.center.2` (or `@mar.2`) places it between the text before and after the
   reference. By itself on a line, any alignment reserves a separate block.
+- `@mar.right.3.2` places a three-line frame on the right, two lines below
+  its normal position. Text can fill those two lines at full width. On a
+  line of its own, the extra lines stay blank. The offset is an optional
+  nonnegative integer after the height; `@mar.3.2` centers the same frame.
 - `@"cel de nit".right.3` supports spaces or dots in a filename. Code spans
   and escaped references such as `\@mar` stay literal.
 

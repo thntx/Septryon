@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { references, imageIndex, containsDocument } = require('./document-images.js');
 
-test('references keep punctuation and offsets, with independent defaults', () => {
+test('references keep punctuation and source positions, with independent defaults', () => {
     const text = '(@cel), @mar.left.2, @nit.right @muntanya.12. @cel.center.1';
     const refs = [...references(text)];
     assert.deepEqual(refs.map(({ name, side, lines }) => [name, side, lines]), [
@@ -10,6 +10,16 @@ test('references keep punctuation and offsets, with independent defaults', () =>
         ['muntanya', 'center', 12], ['cel', 'center', 1]
     ]);
     for (const { index, source } of refs) assert.equal(text.slice(index, index + source.length), source);
+    assert.ok(refs.every(ref => ref.offset === 0));
+});
+
+test('optional offset follows the height and counts whole lines', () => {
+    const text = '@mar.left.3.2, @"la nit.01".right.1.0 @cel.center.2.10. @a.2.5';
+    const refs = [...references(text)];
+    assert.deepEqual(refs.map(({name, side, lines, offset}) => [name, side, lines, offset]), [
+        ['mar', 'left', 3, 2], ['la nit.01', 'right', 1, 0],
+        ['cel', 'center', 2, 10], ['a', 'center', 2, 5]
+    ]);
 });
 
 test('Unicode names and quoted names are literal', () => {
@@ -27,7 +37,8 @@ test('draft tokens remain intact for Latin rendering, but cannot load files', ()
 
 test('ignore mail, escapes, paths, extensions and invalid sizes, without matching a prefix', () => {
     for (const literal of ['a@b.cat', 'a+test@nom', '\\@escapada', '@../file', '@"../file"',
-        '@foo/bar', '@foo\\bar', '@foo.jpg', '@a.left.0', '@a.-2', '@a.2.5', '@a.right.1xx',
+        '@foo/bar', '@foo\\bar', '@foo.jpg', '@a.left.0', '@a.-2', '@a.2.-1', '@a.right.1xx',
+        '@a.left.2.1.5', '@a.2.9999999999999999999', '@a.center.2.x',
         '@a.9999999999999999999', '@x.middle.3', '@@nom']) {
         assert.deepEqual([...references(literal)], [], literal);
     }
