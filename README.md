@@ -77,8 +77,9 @@ center (0), three lines and no offset. Position is numeric only: 0 centers,
 - `@"cel de nit".2.3` supports spaces or dots in a filename. Code spans
   and escaped references such as `\@mar` stay literal.
 
-The frame uses Didona-style vertical strokes and hairline serifs. It scales
-down to fit the column without cropping or stretching the image. References
+The photo meets all four edges of the frame, with 4-6 px vertical strokes
+and 2 px horizontal rules. The frame scales down to fit the column without
+cropping or stretching the image. References
 stay in Latin type from the first `@` until you finish typing the options and
 leave the reference. Click a rendered image to edit it. Only the original reference
 is saved; files stay on the device. Missing references remain visible and
@@ -135,7 +136,7 @@ References: [IEC syllabification](https://giec.iec.cat/textgramatica/codi/2.2),
 [CSS shaping across element boundaries](https://www.w3.org/TR/css-text-3/#boundary-shaping).
 
 Run the dependency-free unit tests with `node --test`. Run
-`python tools/check_images.py` with Selenium and Chrome to check local image
+`python tools/check_images.py` with Selenium, Chrome and Pillow to check local image
 rendering, file linking, editing and persistence in a temporary browser
 profile. Add `--published` for Pages or `--out PATH` for screenshots.
 The parent XSF workspace also keeps `vectors/check_typer_syllables.py` (real

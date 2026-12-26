@@ -2,9 +2,11 @@
 import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from threading import Thread
 
+from PIL import Image
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -99,6 +101,42 @@ def check_jpeg(browser, out):
     run('window.dispatchEvent(new Event("focus"))')
     wait.until(lambda _: run(ready), 'Existing reference after returning from file manager')
     print('JPG added after folder selection and window focus OK', flush=True)
+
+
+def check_frame_edges(browser, out):
+    # The test JPEG is opaque and has no page-background pixels on its edges.
+    for scale, lines, stem in [(1, 1, 4), (1.25, 2, 5), (2, 3, 6), (2, 0, 6)]:
+        browser.execute_cdp_cmd('Emulation.setDeviceMetricsOverride',
+            dict(width=720, height=540, deviceScaleFactor=scale, mobile=False))
+        x, y, w, h = browser.execute_script('''
+            loadIntoEditor(arguments[0]);
+            const r = editor.querySelector(".md-image").getBoundingClientRect();
+            return [r.x, r.y, r.width, r.height];
+        ''', '@xkr\u00f3m.0.' + str(lines))
+        shot = Image.open(BytesIO(browser.get_screenshot_as_png())).convert('RGB')
+        cx, cy = round((x+w/2)*scale), round((y+h/2)*scale)
+        ink = shot.getpixel((cx, round((y+1)*scale)))
+        assert min(ink) > 160, (scale, lines, ink)
+        for side, start, step, thickness in [
+                ('top', (cx, round(y*scale)-2), (0, 1), 2),
+                ('bottom', (cx, round((y+h)*scale)+2), (0, -1), 2),
+                ('left', (round(x*scale)-2, cy), (1, 0), stem),
+                ('right', (round((x+w)*scale)+2, cy), (-1, 0), stem)]:
+            row = [shot.getpixel((start[0]+i*step[0], start[1]+i*step[1])) for i in range(32)]
+            first = row.index(ink)
+            end = next(i for i in range(first, len(row)) if row[i] != ink)
+            # At fractional scales the two edge pixels can mix ink with
+            # the page and the photo respectively. Measure their coverage too.
+            outside = (sum(row[first-1])-3*18) / (sum(ink)-3*18)
+            photo = sum(row[end+1])
+            inside = (sum(row[end])-photo) / (sum(ink)-photo)
+            measured = end - first + outside + inside
+            assert abs(measured-thickness*scale) <= 1, (scale, lines, side, row)
+            assert (18, 18, 18) not in row[end:end+3], (scale, lines, side, row)
+        if out and lines == 3:
+            browser.save_screenshot(str(out / 'images-frame-2x.png'))
+    browser.execute_script('loadIntoEditor(arguments[0])', DOCUMENT)
+    print('All four frame edges touch the JPEG at 100%, 125% and 200%')
 
 
 def check_full_width(browser, width, out):
@@ -246,6 +284,7 @@ def check(url, out):
             check_offsets(browser, width, out)
             check_full_width(browser, width, out)
 
+        check_frame_edges(browser, out)
         browser.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {})
         browser.find_elements(By.CSS_SELECTOR, '.md-image')[1].click()
         wait.until(lambda _: run('return !!editor.querySelector(".md-image-source.is-editing")'))

@@ -124,7 +124,7 @@
         }
         .md-strike { text-decoration: line-through; opacity: 0.6; }
 
-        /* Local plates. The outside edge, including the mat, occupies N lines. */
+        /* Local plates. The outside edge of the frame occupies N lines. */
         .has-images { display: flow-root; }
         .md-image { text-justify: none; }
         .md-image-draft,
@@ -147,21 +147,20 @@
         .md-image.is-ready:not(:has(.is-editing)) {
             /* Didona's verticals are 2.8 times its hairlines, with flat serifs. */
             --lines: 3;
-            --mat: clamp(4px, 0.06em + var(--lines) * 1.25px, 9px);
-            --stem: clamp(2px, 1.5px + var(--lines) * 0.5px, 3px);
-            --serif: 2px;
-            --inset: calc(var(--mat) + var(--stem) + var(--serif));
-            --trim: calc(2 * (var(--mat) + 1px));
+            --rule: 2px;
+            --stem: clamp(4px, 3px + var(--lines) * 1px, 6px);
+            --serif: 3px;
+            --inset: calc(var(--stem) + var(--serif));
+            --trim: calc(2 * var(--rule));
             --plate-width: calc((var(--lines) * 1lh - var(--trim)) * var(--ratio) + 2 * var(--inset));
             --ink: color-mix(in srgb, currentColor 74%, var(--bg));
             display: block;
             position: relative;
             width: var(--plate-width);
             max-width: 100%;
-            border-block: 1px solid var(--ink);
-            padding: var(--mat) var(--inset);
+            padding: var(--rule) var(--inset);
             cursor: text;
-            background: var(--bg);
+            background: var(--ink);
         }
         .md-image.is-ready.is-full-width:not(:has(.is-editing)) { --plate-width: 100%; }
         .md-image.is-ready:not(:has(.is-editing)) > .md-syntax { position: absolute; }
@@ -169,13 +168,15 @@
             content: "";
             display: block;
             aspect-ratio: var(--ratio);
-            background: var(--photo) center / contain no-repeat;
+            /* The box already has the source ratio. Fill it to the last device pixel. */
+            background: var(--bg) var(--photo) center / 100% 100% no-repeat;
         }
         .md-image.is-ready:not(:has(.is-editing))::after {
             content: "";
             position: absolute;
-            inset: 0 var(--serif);
-            border-inline: var(--stem) solid var(--ink);
+            inset: var(--rule) 0;
+            border-inline: var(--serif) solid var(--bg);
+            pointer-events: none;
         }
         .md-image.is-ready:not(:has(.is-editing))[data-side="center"] {
             clear: both;
