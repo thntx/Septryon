@@ -29,6 +29,15 @@ test('zero height fills the column; zero position alone keeps the default height
     ]);
 });
 
+test('a trailing line break does not turn a reference into a path', () => {
+    const [image] = [...references('ka @xkr\u00f3m.0.2.0\\')];
+    assert.equal(image.name, 'xkr\u00f3m');
+    assert.equal(image.side, 'center');
+    assert.equal(image.lines, 2);
+    assert.equal(image.offset, 0);
+    assert.deepEqual([...references('@mar\\subfolder')], []);
+});
+
 test('Unicode names and quoted names are literal', () => {
     const text = '@S\u00e8ptry\u00f3n-2_A @"la nit.01".2.4';
     assert.deepEqual([...references(text)].map(ref => ref.name), ['S\u00e8ptry\u00f3n-2_A', 'la nit.01']);

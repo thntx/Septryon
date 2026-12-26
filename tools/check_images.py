@@ -15,6 +15,9 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = 'ilx4\u00e9+stxdxmxt\u00e9\u00f34+skxkrxwa+bx93xta+nx9ta+nxlfi4mxm\u00e9+9.'
+PASSAGE = ('i4u\u00e9mmxblxmabxlx4xtinx, xspx4px7a9txk\u00f39trxk\u00f24 8lxfxrusidx. '
+           'subin4xku4da8x\u00f1ur\u00f3zlxfunsy2\u00b4xlxkxm5ranjxnxruzitatsxg\u00e9simprxstatxk\u00e87xnitlxznum8r\u00f3zxz7um\u00e8txskxgwa4nix93xspxktaklxlfi4mxm\u00e99t. '
+           'pas4\u00e8sm\u00e9s. @xkr\u00f3m.0.2.0')
 DOCUMENT = ('@lluna.1.3 ' + SAMPLE * 2 + '\n\n@mar.0.3\n\n' +
             SAMPLE[:8] + ' @lluna.2.2 ' + SAMPLE + '\n\n' +
             'ka @mar.0.2 na\n\n@mar.2.1\n\n@mar.1.1\n\n' +
@@ -116,7 +119,7 @@ def check_frame_edges(browser, out):
         shot = Image.open(BytesIO(browser.get_screenshot_as_png())).convert('RGB')
         cx, cy = round((x+w/2)*scale), round((y+h/2)*scale)
         ink = shot.getpixel((cx, round((y+1)*scale)))
-        assert min(ink) > 160, (scale, lines, ink)
+        assert ink == (255, 255, 255) and shot.getpixel((0, 0)) == (0, 0, 0), (scale, lines, ink)
         for side, start, step, thickness in [
                 ('top', (cx, round(y*scale)-2), (0, 1), 2),
                 ('bottom', (cx, round((y+h)*scale)+2), (0, -1), 2),
@@ -127,16 +130,157 @@ def check_frame_edges(browser, out):
             end = next(i for i in range(first, len(row)) if row[i] != ink)
             # At fractional scales the two edge pixels can mix ink with
             # the page and the photo respectively. Measure their coverage too.
-            outside = (sum(row[first-1])-3*18) / (sum(ink)-3*18)
+            outside = sum(row[first-1]) / sum(ink)
             photo = sum(row[end+1])
             inside = (sum(row[end])-photo) / (sum(ink)-photo)
             measured = end - first + outside + inside
             assert abs(measured-thickness*scale) <= 1, (scale, lines, side, row)
-            assert (18, 18, 18) not in row[end:end+3], (scale, lines, side, row)
+            assert (0, 0, 0) not in row[end:end+3], (scale, lines, side, row)
         if out and lines == 3:
             browser.save_screenshot(str(out / 'images-frame-2x.png'))
     browser.execute_script('loadIntoEditor(arguments[0])', DOCUMENT)
     print('All four frame edges touch the JPEG at 100%, 125% and 200%')
+
+
+def check_paragraph(browser, width, out):
+    run = browser.execute_script
+    for suffix in ('', '\\'):
+        source = PASSAGE + suffix
+        layout = run('''
+            const text=arguments[0];
+            loadIntoEditor(text);
+            const block=editor.firstElementChild, bounds=block.getBoundingClientRect();
+            const marker=block.querySelector('.md-image.is-ready');
+            if (!marker) return {missing:true};
+            const frame=marker.getBoundingClientRect();
+            const cells=[...block.querySelectorAll('.xsf-syllable')].map(e=>e.getBoundingClientRect());
+            const rows=[0,1].map(n=>cells.filter(c=>Math.floor((c.top+c.height/2-bounds.top)/72)===n));
+            return {top:frame.top-bounds.top,center:(frame.left+frame.right-bounds.left-bounds.right)/2,
+                both:rows.every(row=>row.some(c=>c.right<frame.left) && row.some(c=>c.left>frame.right)),
+                safe:rows.flat().every(c=>c.right<=frame.left || c.left>=frame.right),
+                source:getMarkdown()===text, color:getComputedStyle(block).color,
+                width:bounds.width, reserved:getComputedStyle(block,'::before').width};
+        ''', source)
+        if out:
+            browser.save_screenshot(str(out / f'images-passage-{width}.png'))
+        assert layout['source'] and layout['color']=='rgb(255, 255, 255)' and layout['safe'], layout
+        assert abs(layout['center'])<.1 and abs(layout['top'])<.1, layout
+        if width >= 390:
+            assert layout['both'], layout
+    print('Centered passage', width, 'px:', 'two sides' if layout['both'] else 'below frame')
+    run('loadIntoEditor(arguments[0])', DOCUMENT)
+
+
+def check_edits(browser):
+    run = browser.execute_script
+    wait = WebDriverWait(browser, 4)
+    edit = browser.find_element(By.ID, 'editor')
+    def set_text(text):
+        run('loadIntoEditor(arguments[0]);editor.focus();restoreCaretPos(editor.firstChild,arguments[0].length)', text)
+    def expect(text):
+        assert run('return getMarkdown()') == text, (text, run('return getMarkdown()'))
+    def undo():
+        edit.send_keys(Keys.CONTROL, 'z', Keys.NULL)
+    def redo():
+        edit.send_keys(Keys.CONTROL, 'y', Keys.NULL)
+    set_text('ka')
+    edit.send_keys('na')
+    expect('kana')
+    undo()
+    expect('ka')
+    assert run('return saveCaretPos(editor.firstChild)') == 2
+    redo()
+    expect('kana')
+    edit.send_keys(Keys.SHIFT, Keys.ENTER, Keys.NULL)
+    expect('kana\n')
+    undo()
+    expect('kana')
+    edit.send_keys(Keys.CONTROL, Keys.SHIFT, 'z', Keys.NULL)
+    expect('kana\n')
+    assert run('return editor.lastChild.hasAttribute("data-soft-line")')
+    undo()
+    edit.send_keys('x')
+    redo()
+    expect('kanax')
+    set_text('ka')
+    run(r'''
+        const data = new DataTransfer();
+        data.setData('text/plain', 'na\n@mar.1.1\nna');
+        editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,cancelable:true}));
+    ''')
+    pasted = run('return getMarkdown()')
+    assert pasted.startswith('kana') and '@mar.1.1' in pasted
+    undo()
+    expect('ka')
+    redo()
+    expect(pasted)
+    set_text(PASSAGE)
+    run('''
+        const s=editor.querySelector('.md-image-source').firstChild;
+        getSelection().setBaseAndExtent(s,s.length,s,0);
+    ''')
+    selected = 'return !!editor.querySelector(".md-image-source.is-editing")'
+    wait.until(lambda _: run(selected))
+    assert run('return getComputedStyle(editor.querySelector(".md-image"),"::before").content') == 'none'
+    edit.send_keys('na')
+    expect(PASSAGE.split('@')[0]+'na')
+    undo()
+    expect(PASSAGE)
+    assert run('return getSelection().toString()') == '@xkr\u00f3m.0.2.0'
+    assert run('return getSelection().anchorOffset > getSelection().focusOffset')
+    assert run(selected)
+    run('restoreCaretPos(editor.firstChild, 0)')
+    wait.until(lambda _: not run(selected))
+    assert run('return !!editor.querySelector(".wrap-image")')
+    wait.until(lambda _: run('return localStorage.getItem(STORAGE_KEY)') == PASSAGE)
+    wait.until(lambda _: browser.execute_async_script('fileHandle.getFile().then(f=>f.text()).then(arguments[0])') == PASSAGE)
+    mixed = 'ka\nna\n\n'+PASSAGE
+    run('loadIntoEditor(arguments[0]);editor.focus()', mixed)
+    edit.send_keys(Keys.CONTROL, 'a', Keys.NULL)
+    wait.until(lambda _: run(selected))
+    edit.send_keys(Keys.BACKSPACE)
+    expect('')
+    undo()
+    expect(mixed)
+    redo()
+    expect('')
+    edit.send_keys('na')
+    expect('na')
+    undo()
+    expect('')
+    undo()
+    expect(mixed)
+    edit.send_keys(Keys.CONTROL, 'a', Keys.NULL)
+    edit.send_keys('na')
+    expect('na')
+    undo()
+    expect(mixed)
+    edit.send_keys(Keys.CONTROL, 'a', Keys.NULL)
+    run(r'''
+        const data = new DataTransfer();
+        data.setData('text/plain', 'ki\n@mar.1.1\n\nnu');
+        editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,cancelable:true}));
+    ''')
+    expect('ki\n@mar.1.1\n\nnu')
+    undo()
+    expect(mixed)
+    set_text('ka')
+    edit.send_keys(Keys.ENTER, 'na')
+    expect('ka\n\nna')
+    undo()
+    expect('ka\n\n')
+    undo()
+    expect('ka')
+    edit.send_keys('--')
+    expect('ka\u2014')
+    undo()
+    expect('ka-')
+    run('editor.dispatchEvent(new InputEvent("beforeinput",{inputType:"historyRedo",cancelable:true}))')
+    expect('ka\u2014')
+    set_text('nou')
+    undo()
+    expect('nou')
+    print('Undo/redo, selection, multiline paste, source, autosave and reset OK', flush=True)
 
 
 def check_full_width(browser, width, out):
@@ -283,9 +427,12 @@ def check(url, out):
             assert run('return document.documentElement.scrollWidth <= innerWidth')
             check_offsets(browser, width, out)
             check_full_width(browser, width, out)
+            check_paragraph(browser, width, out)
 
         check_frame_edges(browser, out)
         browser.execute_cdp_cmd('Emulation.clearDeviceMetricsOverride', {})
+        check_edits(browser)
+        run('loadIntoEditor(arguments[0])', DOCUMENT)
         browser.find_elements(By.CSS_SELECTOR, '.md-image')[1].click()
         wait.until(lambda _: run('return !!editor.querySelector(".md-image-source.is-editing")'))
         edit = browser.find_element(By.ID, 'editor')

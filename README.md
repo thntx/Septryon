@@ -16,6 +16,14 @@ The editor waits for Didona before fading in, including on an empty page.
 Reduced-motion settings skip the animation. If the font fails to load, the
 editor remains usable with the fallback font.
 
+### Undo and redo
+
+Ctrl+Z undoes an edit. Ctrl+Y or Ctrl+Shift+Z redoes it. On macOS, use
+Command instead of Ctrl. The editor keeps up to 150 changes for the current
+document in memory, grouping adjacent keystrokes. Undo restores the Markdown,
+compact breaks, selection and scroll position. Restored changes are autosaved.
+Opening another document or reloading the page clears this history.
+
 ### Tab icon
 
 The blank tab title sits between two crosses. The favicon mirrors Chrome's
@@ -67,21 +75,25 @@ center (0), three lines and no offset. Position is numeric only: 0 centers,
 - `@mar` centers `mar.png` in a frame three lines high.
 - `@mar.1.2` or `@mar.2.4` places the frame against the corresponding
   margin. Text flows alongside it within the paragraph.
-- `@mar.0.2` places it between the text before and after the reference.
-  By itself on a line, any alignment reserves a separate block.
+- `@mar.0.2` centers the image. A single image in a paragraph is positioned
+  from the first line even if its reference is at the end. Text flows across
+  both sides in reading order, continuing below if the columns are too narrow
+  for whole syllables. By itself on a line, the image reserves a separate block.
 - `@mar.0.0` sets the height to zero, fitting the outer frame to both
   text margins. The image height follows its aspect ratio.
 - `@mar.2.3.2` places a three-line frame on the right, two lines below
-  its normal position. Text can fill those lines at full width. On a
+  the start of the paragraph. Text can fill those lines at full width. On a
   line of its own, the extra lines stay blank.
 - `@"cel de nit".2.3` supports spaces or dots in a filename. Code spans
   and escaped references such as `\@mar` stay literal.
 
-The photo meets all four edges of the frame, with 4-6 px vertical strokes
+The page is black, with white text and frames. The photo meets all four
+edges of the frame, with 4-6 px vertical strokes
 and 2 px horizontal rules. The frame scales down to fit the column without
 cropping or stretching the image. References
 stay in Latin type from the first `@` until you finish typing the options and
-leave the reference. Click a rendered image to edit it. Only the original reference
+leave the reference. Clicking an image or selecting its reference reveals
+the source instead of the picture. Only the original reference
 is saved; files stay on the device. Missing references remain visible and
 clickable. The editor checks the linked folder again for unresolved images
 after typing and on return to the tab. Names are case-insensitive; when a

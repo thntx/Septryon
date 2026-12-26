@@ -22,11 +22,11 @@
             src: url('fonts/XSF-Didona-Regular.woff2?v=2.006') format('woff2');
             font-display: swap;
         }
-        :root { --bg: #121212; --text: #f0f0f0; }
+        :root { --bg: #000000; --text: #ffffff; }
 
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
-        html { height: 100%; }
+        html { height: 100%; background: var(--bg); }
 
         body {
             min-height: 100%;
@@ -80,7 +80,7 @@
             font-style: normal;
         }
         .md-syntax.is-editing {
-            opacity: 0.6;
+            opacity: 1;
             font-size: 0.5em;
             line-height: normal;
         }
@@ -90,7 +90,7 @@
         .line-h1 { font-size: 1.65em; }
         .line-h2 { font-size: 1.4em; }
         .line-h3 { font-size: 1.25em; }
-        .line-bq { border-left: 3px solid #444; padding-left: 0.8em; color: #999; }
+        .line-bq { border-left: 3px solid currentColor; padding-left: 0.8em; }
         .line-li { padding-left: 0.5em; }
         #editor > div.line-center { text-align: center; }
         #editor > div.line-fit { text-align: start; white-space: nowrap; }
@@ -117,12 +117,12 @@
         .md-italic { font-style: italic; }
         .md-code {
             font-family: inherit;
-            background: rgba(255,255,255,0.07);
+            background: var(--bg);
             padding: 0.1em 0.35em;
             border-radius: 3px;
             font-size: 0.9em;
         }
-        .md-strike { text-decoration: line-through; opacity: 0.6; }
+        .md-strike { text-decoration: line-through; }
 
         /* Local plates. The outside edge of the frame occupies N lines. */
         .has-images { display: flow-root; }
@@ -133,7 +133,7 @@
             font: normal 0.54em/1.3 Georgia, 'Times New Roman', serif;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
-            opacity: 0.8;
+            opacity: 1;
         }
         .md-image:not(.is-ready) .md-image-source {
             cursor: pointer;
@@ -153,14 +153,13 @@
             --inset: calc(var(--stem) + var(--serif));
             --trim: calc(2 * var(--rule));
             --plate-width: calc((var(--lines) * 1lh - var(--trim)) * var(--ratio) + 2 * var(--inset));
-            --ink: color-mix(in srgb, currentColor 74%, var(--bg));
             display: block;
             position: relative;
             width: var(--plate-width);
             max-width: 100%;
             padding: var(--rule) var(--inset);
             cursor: text;
-            background: var(--ink);
+            background: var(--text);
         }
         .md-image.is-ready.is-full-width:not(:has(.is-editing)) { --plate-width: 100%; }
         .md-image.is-ready:not(:has(.is-editing)) > .md-syntax { position: absolute; }
@@ -200,6 +199,25 @@
             margin-inline: max(0px, (100% - var(--plate-width)) / 2);
         }
 
+        /* Reserve space at the paragraph origin without moving the editable source. */
+        .has-images.wrap-image { position: relative; }
+        #editor > .wrap-start { text-align: start; }
+        #editor > .wrap-image { min-height: max(1.5em, var(--wrap-end)); }
+        .wrap-image::before {
+            content: "";
+            float: var(--wrap-side, left);
+            width: var(--wrap-width, 0px);
+            height: var(--wrap-end);
+            shape-outside: inset(var(--wrap-start) 0 0);
+        }
+        #editor .wrap-image .md-image.is-ready:not(:has(.is-editing)) {
+            position: absolute;
+            top: var(--offset, 0px);
+            left: var(--wrap-left, 0px);
+            max-width: var(--wrap-column);
+            margin: 0;
+        }
+
         /* Scrollbar */
         body::-webkit-scrollbar { width: 6px; }
         body::-webkit-scrollbar-track { background: var(--bg); }
@@ -212,15 +230,21 @@
     <input type="file" id="fallbackImages" accept="image/*" multiple hidden>
 
     <script src="xsf-syllables.js?v=7"></script>
-    <script src="document-images.js?v=4"></script>
+    <script src="document-images.js?v=5"></script>
+    <script src="edit-history.js?v=1"></script>
     <script>
         const editor = document.getElementById('editor');
         const fallbackFileInput = document.getElementById('fallbackFileInput');
         const STORAGE_KEY = 'simple_editor_content';
         const widthDependentBlocks = '.line-fit, .line-justify';
+        const layoutBlocks = widthDependentBlocks + ', .has-images';
         let saveTimeout;
         let fileHandle = null;
         const images = DocumentImages.create(editor, chooseImageFolder);
+        const edits = createEditHistory(editor, renderLines, textPoint, () => {
+            updateSyntaxVisibility();
+            queueSave();
+        });
 
         document.execCommand('defaultParagraphSeparator', false, 'div');
 
@@ -313,28 +337,20 @@
             return r.toString().length;
         }
 
-        function restoreCaretPos(el, offset) {
-            if (offset === null) return;
-            const sel = window.getSelection();
-            const r = document.createRange();
+        function textPoint(el, offset) {
             let cur = 0;
             const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
             while (walker.nextNode()) {
                 const n = walker.currentNode;
                 const len = n.textContent.length;
-                if (cur + len >= offset) {
-                    r.setStart(n, offset - cur);
-                    r.collapse(true);
-                    sel.removeAllRanges();
-                    sel.addRange(r);
-                    return;
-                }
+                if (cur + len >= offset) return [n, offset - cur];
                 cur += len;
             }
-            r.selectNodeContents(el);
-            r.collapse(offset === 0);
-            sel.removeAllRanges();
-            sel.addRange(r);
+            return [el, offset === 0 ? 0 : el.childNodes.length];
+        }
+
+        function restoreCaretPos(el, offset) {
+            if (offset !== null) window.getSelection().collapse(...textPoint(el, offset));
         }
 
         // ---- Active block ----
@@ -353,7 +369,11 @@
         function updateSyntaxVisibility(typing = false) {
             const sel = window.getSelection();
             let next = [];
-            if (document.activeElement === editor && sel?.isCollapsed && editor.contains(sel.focusNode)) {
+            if (sel?.rangeCount && !sel.isCollapsed) {
+                const range = sel.getRangeAt(0);
+                next = [...editor.querySelectorAll('.md-image-source')].filter(source =>
+                    range.intersectsNode(source.firstChild || source));
+            } else if (document.activeElement === editor && sel?.isCollapsed && editor.contains(sel.focusNode)) {
                 const block = getActiveBlock();
                 const node = sel.focusNode.nodeType === Node.TEXT_NODE ? sel.focusNode.parentElement : sel.focusNode;
                 const inline = node.closest('.md-inline');
@@ -384,12 +404,12 @@
             for (const marker of shownSyntax) {
                 if (next.includes(marker)) continue;
                 marker.classList.remove('is-editing');
-                relayout.add(marker.closest(widthDependentBlocks));
+                relayout.add(marker.closest(layoutBlocks));
             }
             for (const marker of next) {
                 if (shownSyntax.includes(marker)) continue;
                 marker.classList.add('is-editing');
-                relayout.add(marker.closest(widthDependentBlocks));
+                relayout.add(marker.closest(layoutBlocks));
             }
             shownSyntax = next;
             for (const block of relayout) if (block?.isConnected) layoutBlock(block);
@@ -566,12 +586,13 @@
         }
 
         function layoutBlock(block) {
-            if (block.classList.contains('line-fit')) fitBlock(block);
+            if (block.classList.contains('has-images')) images.layout(block);
+            else if (block.classList.contains('line-fit')) fitBlock(block);
             else if (block.classList.contains('line-justify')) justifyLine(block);
         }
 
         function layoutMarkedBlocks() {
-            editor.querySelectorAll(widthDependentBlocks).forEach(layoutBlock);
+            editor.querySelectorAll(layoutBlocks).forEach(layoutBlock);
         }
 
         function decorateBlock(block, typing = false) {
@@ -656,19 +677,33 @@
             }
         }
 
-        function loadIntoEditor(md) {
-            editor.style.removeProperty('padding-bottom');
-            editor.innerHTML = '';
-            for (const paragraph of (md || '').replace(/\r\n?/g, '\n').split('\n\n')) {
-                paragraph.split('\n').forEach((line, i) => {
-                    const div = document.createElement('div');
-                    div.toggleAttribute('data-soft-line', i > 0);
-                    div.textContent = line;
-                    editor.appendChild(div);
-                    decorateBlock(div);
-                });
+        function queueSave() {
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(saveContent, 500);
+        }
+
+        function renderLines(lines) {
+            editor.replaceChildren();
+            for (const {text, soft} of lines) {
+                const div = document.createElement('div');
+                div.toggleAttribute('data-soft-line', soft);
+                div.textContent = text;
+                editor.appendChild(div);
+                decorateBlock(div);
             }
             updatePlaceholder();
+        }
+
+        function parseLines(md) {
+            return (md || '').replace(/\r\n?/g, '\n').split('\n\n').flatMap(paragraph =>
+                paragraph.split('\n').map((text, i) => ({text, soft: i > 0})));
+        }
+
+        function loadIntoEditor(md) {
+            edits.reset();
+            clearTimeout(saveTimeout);
+            editor.style.removeProperty('padding-bottom');
+            renderLines(parseLines(md));
         }
 
         // Auto-load on init from localStorage / Stored File Handle
@@ -856,6 +891,18 @@
 
         let composing = false;
         let insertingSoftLine = false;
+
+        // Chrome may keep orphaned blocks when replacing a selection across
+        // positioned frames. Replace the whole source as one undoable edit.
+        function replaceDocument(text) {
+            renderLines(parseLines(text));
+            const last = editor.lastElementChild;
+            restoreCaretPos(last, last.textContent.length);
+            updateSyntaxVisibility(true);
+            edits.finish();
+            queueSave();
+        }
+
         // Chrome splits the nearest block box on Enter. Expose the inline
         // source for the native edit so it splits the paragraph, not a float.
         function prepareImageEdit() {
@@ -869,6 +916,7 @@
         function insertSoftLine(event) {
             if (composing || event.isComposing || !event.cancelable) return;
             event.preventDefault();
+            edits.begin('insertLineBreak');
             prepareImageEdit();
             insertingSoftLine = true;
             try {
@@ -882,16 +930,33 @@
             if (event.key === 'Enter' && event.shiftKey) insertSoftLine(event);
         });
         editor.addEventListener('beforeinput', (event) => {
-            if (event.inputType === 'insertLineBreak') insertSoftLine(event);
-            else prepareImageEdit();
+            if (composing || event.isComposing) return;
+            if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+                event.preventDefault();
+                edits.step(event.inputType === 'historyRedo');
+                return;
+            }
+            if (event.inputType === 'insertLineBreak') return insertSoftLine(event);
+            const entireDocument = edits.begin(event.inputType, event.data);
+            const deleting = event.inputType.startsWith('delete');
+            if (entireDocument && event.cancelable &&
+                (deleting || (event.inputType === 'insertText' && event.data !== null))) {
+                event.preventDefault();
+                replaceDocument(deleting ? '' : event.data);
+                return;
+            }
+            prepareImageEdit();
         });
-        editor.addEventListener('compositionstart', () => { composing = true; });
+        editor.addEventListener('compositionstart', () => {
+            composing = true;
+            edits.begin('composition');
+        });
         editor.addEventListener('compositionend', () => {
             composing = false;
             decorateBlock(getActiveBlock());
             updatePlaceholder();
-            clearTimeout(saveTimeout);
-            saveTimeout = setTimeout(saveContent, 500);
+            edits.finish();
+            queueSave();
         });
         editor.addEventListener('input', (e) => {
             if (composing || e.isComposing) return;
@@ -906,8 +971,8 @@
             }
 
             updatePlaceholder();
-            clearTimeout(saveTimeout);
-            saveTimeout = setTimeout(saveContent, 500);
+            edits.finish();
+            queueSave();
         });
 
         // ---- Em dash: -- → — ----
@@ -924,6 +989,7 @@
             if (off < 1 || text[off - 1] !== '-') return;
 
             e.preventDefault();
+            edits.begin('replaceDash');
             const node = range.startContainer;
             node.textContent = text.substring(0, off - 1) + '—' + text.substring(off);
 
@@ -936,8 +1002,8 @@
             const block = getActiveBlock();
             if (block) decorateBlock(block);
 
-            clearTimeout(saveTimeout);
-            saveTimeout = setTimeout(saveContent, 500);
+            edits.finish();
+            queueSave();
         });
 
         // ---- Paste as plain text ----
@@ -946,6 +1012,7 @@
             e.preventDefault();
             const text = e.clipboardData.getData('text/plain');
             if (!text) return;
+            if (edits.begin('insertFromPaste')) return replaceDocument(text);
             const start = window.getSelection().getRangeAt(0);
             let first = start.startContainer;
             if (first === editor) first = editor.childNodes[start.startOffset];
